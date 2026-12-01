@@ -320,22 +320,28 @@ enum Command {
         #[command(subcommand)]
         action: ProfileAction,
     },
-    /// Close the session and trash the local folder of a submitted contest once it is safe
-    /// (recorded in the ledger, committed and pushed).
+    /// Close the session and remove the local folder of a finished contest once it is safe
+    /// (submitted or closed: recorded in the ledger; always: committed and pushed).
     Clean {
         #[arg(required_unless_present = "all", conflicts_with = "all")]
         id: Option<String>,
-        /// Every submitted or closed contest that still has its folder.
+        /// Every submitted, closed, skipped or duplicate contest that still has its folder.
         #[arg(long)]
         all: bool,
         #[arg(long)]
         dry_run: bool,
-        /// Delete instead of moving to the Trash.
+        /// Delete instead of moving to the Trash (config `cleanup.purge` makes it the default).
         #[arg(long)]
         purge: bool,
         /// Skip the safety checks.
         #[arg(long)]
         force: bool,
+        /// The session's closing report for the main session, kept in the history note.
+        #[arg(long, conflicts_with = "note_file")]
+        note: Option<String>,
+        /// Read the closing report from this file (verbatim).
+        #[arg(long)]
+        note_file: Option<PathBuf>,
     },
     /// Remaining quota and recommended workers per provider.
     Budget,
@@ -637,7 +643,7 @@ fn run(cli: &Cli) -> Result<u8> {
                     "version": env!("CARGO_PKG_VERSION"),
                     "capabilities": ["readiness", "reconcile", "checkpoint", "recover", "rules", "evaluation",
                         "submission_transactions", "managed_controllers", "new_work_freeze", "delegated_handoff",
-                        "finished_cleanup", "workflow_evidence"]
+                        "finished_cleanup", "workflow_evidence", "remote_assets", "self_close"]
                 }),
                 None,
             )?;
@@ -1136,6 +1142,13 @@ fn run(cli: &Cli) -> Result<u8> {
             if state == "awaiting_approval" {
                 delegated_handoff(id, "transition");
             }
+            // A session that finished its own contest closes itself, last.
+            if clean::SELF_CLOSING.contains(&state.as_str())
+                && std::env::var(launch::SESSION_ENV).ok().as_deref() == Some(id.as_str())
+                && let Err(err) = clean::close_own(&harness::paths::registry(), id)
+            {
+                eprintln!("이 세션을 닫지 못했다(다음 정리 순회가 닫는다): {err}");
+            }
             Ok(0)
         }
         Command::Approve { id, note, note_file, by, delegated, expected_request } => {
@@ -1201,12 +1214,15 @@ fn run(cli: &Cli) -> Result<u8> {
         }
         Command::Submitted { action } => submitted(json_mode, action.as_ref()),
         Command::Profile { action } => profile_command(json_mode, action),
-        Command::Clean { id, all: _, dry_run, purge, force } => {
+        Command::Clean { id, all: _, dry_run, purge, force, note, note_file } => {
+            let cleanup = config::load()?.cleanup;
             let opts = clean::Options {
                 dry_run: *dry_run,
-                purge: *purge,
+                purge: *purge || cleanup.purge,
                 force: *force,
                 own_session: std::env::var(launch::SESSION_ENV).ok().filter(|s| !s.is_empty()),
+                remote_assets: cleanup.remote_assets,
+                note: note_value(note, note_file)?,
                 ..clean::Options::default()
             };
             let outcomes = clean::run(&harness::paths::registry(), &ledger::path(), id.as_deref(), &opts)?;

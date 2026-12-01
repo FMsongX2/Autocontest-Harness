@@ -33,5 +33,9 @@
     "video_score_exempt": false,
     "concept_selection": false
   },
-  "agent_models": {}
+  "agent_models": {},
+  "cleanup": {
+    "remote_assets": false,
+    "purge": false
+  }
 }

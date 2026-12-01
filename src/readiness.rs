@@ -38,6 +38,20 @@ fn history(entry: &Entry) -> &[Value] {
     entry.extra.get(HISTORY_KEY).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
+/// Folder-relative paths of personalized copies (files carrying the user's own details) in any
+/// readiness record: artifacts recorded with a `source` other than themselves.
+pub fn personalized_paths(entry: &Entry) -> Vec<String> {
+    latest(entry)
+        .into_iter()
+        .chain(history(entry))
+        .flat_map(|record| record["artifacts"].as_array().into_iter().flatten())
+        .filter_map(|artifact| {
+            let path = artifact["path"].as_str()?;
+            (artifact["source"].as_str()? != path).then(|| path.to_string())
+        })
+        .collect()
+}
+
 /// SHA-256 of a file as lowercase hex.
 pub fn sha256_file(path: &Path) -> Result<String> {
     let mut file = File::open(path).map_err(|err| Error(format!("{}: {err}", path.display())))?;

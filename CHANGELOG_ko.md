@@ -4,17 +4,29 @@
 
 주요 변경 기록이다. 버전은 [Semantic Versioning](https://semver.org/)을 따른다. 1.0 전에는 마이너 버전이 CLI나 파일 형식을 바꿀 수 있고, 그때는 항목에 무엇을 어떻게 옮기는지 적는다.
 
-## 미출시
+## 0.10.0 - 2026-12-01
 
-- **더함**:
+- **추가**:
   - 새 스킬 `skills/suno-download`. 저장소에 넣은 [radialmonster/suno-downloader](https://github.com/radialmonster/suno-downloader) 콘솔 스크립트(커밋 `fee4751`, MIT)를 Orca 내장 브라우저의 로그인된 suno.com 탭에서 돌려, 최신 `--limit N`개 클립(MP3, 선택으로 WAV·곡 정보 `.txt`·커버·이미 만든 스템)을 공모전 폴더로 옮기고 파일마다 SHA-256을 보고한다. 기본으로 작업 공간 피드만 읽어 다른 제작자의 '좋아요' 곡은 섞이지 않는다. 창작물 플레이북이 Suno로 만든 곡을 이 스킬로 받게 한다.
+  - 설정 키 `cleanup`(`schedule`처럼 한 단계 깊이로 합친다. 기본값 `{"remote_assets": false, "purge": false}`는 예전 동작을 유지한다). `cleanup.remote_assets: true`면 `ach clean`과 정리 순회가 git이 추적하지 않는 제출본을 `data/archive/<id>/`에 복사하는 대신 공모전 저장소의 GitHub 릴리스 `ach-submission`에 올린다. `origin`의 설정값(`insteadOf` 치환 전)이 github.com 저장소이고 `gh`가 로그인돼 있을 때만이다. 자산 이름은 ASCII(`<nn>-<SHA-256 앞 12자리 hex>.<확장자>`)이고, 자산 `MANIFEST.json`이 자산마다 폴더 기준 상대 경로를 적는다. `.private/` 아래 파일, 개인 항목 사본, 하네스 브리프가 덧붙은 `CONTEST.md` 작업 트리 사본, 2 GiB 이상 파일은 로컬 보관에 남는다. 릴리스가 파일마다 같은 이름·크기·`sha256:` digest를 보고할 때만 폴더를 옮기고, 아니면 `ach clean`이 문제 `제출본을 원격에 보관하지 못해 폴더를 그대로 두었다: <이유>`와 함께 폴더를 두며 닫기·옮기기·기록을 하지 않는다. 올리기는 레지스트리 잠금 전에 하고, 잠금 아래에서 파일마다 다시 해시한다(`원격에 올린 뒤 파일이 바뀌었다`). 레지스트리 `extra.release`와 기록부 항목의 `release`가 `{repo, tag, url, files}`를 가지고, history note에 ` / 원격 보관: <url>(<n>개)`가 붙으며, `ach clean`의 JSON 결과와 정리 순회의 `cleanup.cleaned[]` 항목에 `release`가 붙는다. `--dry-run`은 네트워크를 쓰지 않고 `제출본 <n>개를 GitHub 릴리스로: <owner/name> ach-submission`을 낸다.
+  - `cleanup.purge: true`면 `ach clean`과 정리 순회 모두 폴더를 휴지통으로 옮기지 않고 완전히 지운다. `ach clean --purge`는 그대로 그 실행만 완전히 지운다.
+  - 공모전 세션(`ACH_SESSION` = `<id>`)이 `ach transition`으로 자기 공모전을 `followup_pending`·`closed`·`skipped`·`duplicate`로 옮기면 상태를 저장한 뒤 마지막 단계로 자기 터미널과 작업 공간을 닫는다(Orca는 작업 공간 제거, tmux는 창, headless는 프로세스). 폴더는 그대로다. 세션 기록은 `ach resume`을 위해 `runner`와 `session_id`를 남기고, `handle`·`workspace_id`는 `null`, `closed_at`에 시각을 쓴다. 닫아야 할 세션은 먼저 `pending_close`로 저장하며, 닫기가 실패하거나 중간에 멈추면 정리 순회가 마친다(`cleanup.recovered`). 실패하면 표준 오류에 `이 세션을 닫지 못했다(다음 정리 순회가 닫는다): …`를 내고 종료 코드는 0이다.
+  - `ach clean <id> --note N | --note-file F`: 세션이 메인 세션에 남기는 마감 보고로, 정리의 history note 앞에 붙는다. 메인 세션은 `ach show <id>`로 읽고, 보드에는 여전히 note가 보이지 않는다.
+  - `ach contract`의 `capabilities`에 `remote_assets`와 `self_close`가 생겼다.
 - **바뀜**:
   - `claude` 어댑터가 `skills/` 아래 `SKILL.md`가 있는 폴더를 모두 `~/.claude/skills/`에 링크하고(새 `runners::skill_names`), `installed()`가 링크마다 확인한다. omp는 이미 `omp plugin link`로 `skills/` 전체를 읽는다.
   - `scripts/agy-polish.sh`의 기본 모델을 `gemini-4-hydrogen-high`에서 `gemini-4-neon-high`로 바꿔, ContestEditor와 한글 윤문 단계가 Neon으로 다듬는다. 다른 모델은 `--model`로 고른다.
   - omp 모델 프리셋을 없앴다. 설정 키 `preset_by_level`, `ach launch`·`restart`·`resume`의 `--preset`, `ach controller preset`, 실행마다 만들던 `.harness/omp-preset.yml` 덮개, 대기열 컨트롤러의 `preset.json`과 `queue.json`의 `preset`·`preset_non_video` 키가 빠졌다. 공모전 세션은 `model_by_level`을 쓰고, 레벨 값이 없으면 omp 전역 `modelRoles`를 쓴다. 대기열 컨트롤러는 `ach launch <id>`만 부른다. 설정 로더는 `preset_by_level`을 모르는 키로 거절한다.
+  - `ach clean <id>`가 `skipped`·`duplicate` 공모전도 정리한다. 두 상태에는 제출 기록부 기록이 필요 없고 `followup_required`를 보지 않는다. 나머지 조건(upstream이 있는 git 저장소, 깨끗한 작업 트리, push 안 된 커밋 없음, 풀리지 않은 제출 시도 없음, 세션을 먼저 닫음)은 그대로다. 상태 문제 문구는 `상태가 <state>다(submitted·closed·skipped·duplicate만 정리한다)`로 바뀌었다.
+  - `ach clean --all`은 정리할 수 있는 모든 상태(`submitted`·`closed`·`skipped`·`duplicate`)에서 남은 일이 있는 공모전만 고른다. 폴더가 아직 있거나, 폴더를 옮긴 뒤 멈춘 정리(기록부 항목에는 `folder_removed_at`이 있고 레지스트리에는 아직 없음)다. 폴더가 이미 없는 공모전은 더는 고르지 않는다(전에는 그런 공모전이 실행마다 실패로 보고됐다). 그런 공모전에 `ach clean <id>`를 실행하면 여전히 `폴더가 없다: …`로 답한다.
+  - `ach clean --all`과 `ach tick`의 정리 순회는 `skipped`·`duplicate` 공모전(정리 순회는 `legacy-` id 제외)을 그 상태가 된 지 7일이 지나고 폴더에 7일 동안 커밋이 없을 때만 고른다. 그만둔 공모전의 폴더에서 사람이 손으로 계속 작업하고 있을 수 있기 때문이다. `ach clean <id>`는 기다리지 않는다. 작업이 push되지 않은 공모전은 지우지 않고 이유와 함께 `cleanup.refused`에 남긴다. `submitted`의 30분 유예는 그대로다.
+  - 정리 순회가 `cleanup.purge`와 `cleanup.remote_assets`를 따른다. 전에는 완전히 지우는 일이 없었다.
+  - 스킬, 실행 지시문, 정기 실행 지시문, 메인 세션 지시문이 새 마무리를 설명한다. 커밋·push하고 마감 보고를 `.private/note.txt`에 쓴 뒤, 세션의 마지막 명령으로 `ach clean <id> --note-file .private/note.txt`(후속 일정 없음) 또는 `ach transition <id> followup_pending --note-file .private/note.txt`(후속 일정 있음)를 실행한다. 그만두라는 지시를 받은 세션은 마지막으로 `ach transition <id> skipped --note-file …`를 실행한다. 메인 세션은 스스로 할 수 있는 세션을 대신해 정리하거나 닫지 않고, 정리 순회는 남은 일만 마친다.
 - **옮기는 법**:
   - 새 스킬을 링크하려면 `ach install`을 다시 돌린다.
   - `data/config.json`에서 `preset_by_level`을 지우고(`ach config unset preset_by_level`), `data/queue-master/preset.json`과 `queue.json`의 `preset`·`preset_non_video` 키를 지운다. 레벨별 모델이 필요하면 `ach config set model_by_level.<레벨> <모델>`로 정한다. 공모전 폴더에 남은 `.harness/omp-preset.yml`은 더 읽지 않으니 지워도 된다.
+  - 정리 방식은 운영자가 `ach config set cleanup.remote_assets true`나 `ach config set cleanup.purge true`를 정하기 전에는 바뀌지 않는다. 예외는 둘이다. 작업이 push된 `skipped`·`duplicate` 폴더는 그 상태가 된 지 7일이 지나고 커밋이 없으면 정리 순회나 `ach clean --all`이 지운다(`cleanup.purge`가 아니면 휴지통으로). 자기 공모전을 `followup_pending`·`closed`·`skipped`·`duplicate`로 옮기는 공모전 세션은 그 명령으로 닫히므로, 커밋·push와 모든 기록을 그 전에 끝내야 한다.
+  - `cleanup.remote_assets`로 정리한 공모전 되살리기: `git clone <저장소>`, `gh release download ach-submission -R <저장소>` 뒤 `MANIFEST.json`대로 이름을 되돌린다. `.private/`와 개인 항목 사본은 `data/archive/<id>/`에서 가져온다.
 
 ## 0.9.10 - 2026-12-01
 

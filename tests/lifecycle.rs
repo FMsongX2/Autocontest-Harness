@@ -313,7 +313,7 @@ fn clean_all_saves_what_succeeded_when_other_entries_fail() {
     let reg_path = root.join("data/registry.json");
     let ledger_path = root.join("data/submissions.json");
     let good = finished(&root, "manual-good", &ledger_path);
-    // Folder deleted by hand.
+    // Folder deleted by hand: `--all` has nothing left to do for it; asked by id, it says why.
     let mut gone = finished(&root, "manual-gone", &ledger_path);
     gone.folder = Some(root.join("vanished").display().to_string());
     // A folder whose git metadata is broken: checks and the archive plan fail.
@@ -333,7 +333,9 @@ fn clean_all_saves_what_succeeded_when_other_entries_fail() {
     let outcomes = clean::run(&reg_path, &ledger_path, None, &opts).unwrap();
     let by_id = |id: &str| outcomes.iter().find(|o| o.id == id).unwrap();
     assert!(by_id("manual-good").ok, "{outcomes:?}");
-    assert!(!by_id("manual-gone").ok && !by_id("manual-gone").problems.is_empty());
+    assert!(outcomes.iter().all(|o| o.id != "manual-gone"), "{outcomes:?}");
+    let asked = clean::run(&reg_path, &ledger_path, Some("manual-gone"), &opts).unwrap().remove(0);
+    assert!(!asked.ok && asked.problems.iter().any(|p| p.starts_with("폴더가 없다")), "{asked:?}");
     assert!(!by_id("manual-broken").ok && !by_id("manual-broken").problems.is_empty());
 
     let reg = registry::read_at(&reg_path, |reg| Ok(reg.clone())).unwrap();

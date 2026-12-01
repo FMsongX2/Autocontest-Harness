@@ -89,6 +89,7 @@
 | `submissions` | 배열 | `{at, method, receipt, files}`. `submit`이 같은 내용을 제출 기록부(13절)에도 남긴다. 0.8.0부터 제출 트랜잭션(20절)으로 확인된 기록에는 `attempt_id`와 증빙 해시가 붙고, 증빙 원문은 `.private/`에만 둔다 |
 | `scores` | 배열(기본 빈 배열) | 점수 이력 `{at, stage, total, target, verdict, criteria, note, file}`(15절). 0.7.0부터 새 기록에는 작업 판 `revision`이 붙고, `final`에는 `artifacts[{path, sha256}]`가 붙는다 |
 | `folder_removed_at` | ISO 8601 또는 없음 | `ach clean`이 로컬 폴더를 정리한 시각(16절). `folder`는 그대로 둔다 |
+| (`extra`의 정리 기록) | 객체 | `release`: `cleanup.remote_assets`로 올린 원격 보관 기록 `{repo, tag, url, files: [{path, asset, bytes, sha256}]}`. `pending_close`: 아직 닫지 못한 세션 `{workspace, handle, workspace_id, since}`(자기 세션 안의 `ach clean`·`ach transition`이 닫기 전에 저장하고, 닫기가 확인되면 지운다. 남아 있으면 정리 순회가 닫는다). 정본은 `src/clean.rs`(16절) |
 | `history` | 배열 | `{at, from, to, by, note}` 상태 변경 기록 |
 | `approvals` | 배열 | 승인 기록 `{at, stage, note, by}`. `stage`는 `plan`(레벨 5 계획 검수) 또는 `submit`(제출 승인). 0.7.0부터 `submit` 승인에는 묶인 작업 판·제출 준비 기록·점수(`request_token`)와 승인 방식(사용자·위임)이 함께 남는다. `ach approve`만 쓴다(4절, 9절) |
 | (`extra`의 제출 준비 기록) | 객체 | `ach readiness`가 남기는 구조화된 기록(4절 "제출 준비 기록"). 필드 이름과 저장 위치는 `src/readiness.rs`가 정본이고 `ach readiness <id> --json`·`ach approval-status <id> --json`으로 읽는다 |
@@ -162,7 +163,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 
 제출 승인 규칙: `ach approve`의 `submit` 승인은 승인 시점의 작업 판, 제출 준비 기록 순번, 점수 기록, 공식 규칙의 제출 단계 기준(`rules_binding`, 18절)을 묶은 `request_token`에 묶인다. 제출 의도(`ach submission intent`, 20절)는 지금 작업 판에 묶인 유효한 `submit` 승인이 있고, 승인 뒤 제출 준비 기록·점수·규칙 기준이 바뀌지 않았으며(승인 뒤 개인 항목 채우기의 `--personalized` 기록은 예외로 승인을 이어받는다), 기록된 파일 해시가 지금 파일과 같고, 의도의 `destination`이 승인된 제출 준비 기록의 `destination`과 정확히 같을 때만 된다. 의도는 승인된 기록의 `artifacts`(개인 항목 사본을 기록했으면 그 사본)를 그대로 묶으므로 제출 파일 목록을 따로 주지 않는다. 위임 승인은 의도·시작·`ach profile show` 때도 위임이 아직 켜져 있고 범위 안이어야 하므로, 사용자가 위임을 철회하면 아직 쓰지 않은 위임 승인은 효력을 잃는다(이미 시작한 제출의 사실 증거와 `submitted` 기록은 그대로다). 승인 뒤 새 `final` 점수를 기록하거나 규칙 변경으로 무효가 생기면 그 승인은 효력을 잃는다. 수정 요청으로 `running`에 돌아갔다가 다시 오면 새 승인이 필요하다. 0.7.0 이전 승인·점수·제출 준비 노트, 그리고 `destination`이 없는 0.8.0 이전 제출 준비 기록·승인은 읽을 수 있게 보존하지만 새 제출 의도를 허가하지 않는다. 진행 중인 공모전은 지금 파일 해시로 `final` 채점과 `destination`이 있는 제출 준비 기록을 다시 남기고 새 승인을 받는다(일괄 승격은 하지 않는다).
 
-`ACH_SESSION` 규칙: `ach launch`·`restart`·`resume`이 띄우는 공모전 세션은 모두 `env ACH_SESSION=<id> PATH=<클론>/bin:… <명령>`으로 돈다. 이 환경 변수가 있으면 `ach approve`(사용자·위임 모두), `ach handoff`(`--dry-run` 제외), `delegation` 설정 변경, `ach session-close`가 거절되므로 공모전 세션은 자기 작업을 승인하거나 위임 범위를 바꾸거나 자기 세션을 닫을 수 없다. 상시 위임이 켜져 있을 때 준비 요청을 승인하는 것은 세션이 아니라 CLI의 위임 인계(23절)다. `ach chat`(메인 세션)과 `autorun`은 이 변수를 두지 않는다. 이 검사는 안전장치이고 격리 환경(sandbox)이 아니다. 환경 변수를 지우는 에이전트는 검사를 피할 수 있다(9절).
+`ACH_SESSION` 규칙: `ach launch`·`restart`·`resume`이 띄우는 공모전 세션은 모두 `env ACH_SESSION=<id> PATH=<클론>/bin:… <명령>`으로 돈다. 이 환경 변수가 있으면 `ach approve`(사용자·위임 모두), `ach handoff`(`--dry-run` 제외), `delegation` 설정 변경, `ach session-close`가 거절되므로 공모전 세션은 자기 작업을 승인하거나 위임 범위를 바꾸거나 `ach session-close`로 세션을 닫을 수 없다. 자기 공모전을 끝내는 명령(`followup_pending`·`closed`·`skipped`·`duplicate`로의 `ach transition`과 `ach clean`)만 마지막 단계로 그 세션을 닫는다(16절 "자기 세션 닫기"). 상시 위임이 켜져 있을 때 준비 요청을 승인하는 것은 세션이 아니라 CLI의 위임 인계(23절)다. `ach chat`(메인 세션)과 `autorun`은 이 변수를 두지 않는다. 이 검사는 안전장치이고 격리 환경(sandbox)이 아니다. 환경 변수를 지우는 에이전트는 검사를 피할 수 있다(9절).
 
 같은 공모전이 여러 사이트에 따로 올라와 둘 다 `discovered`이면, `dedupe-check --id`는 먼저 수집된 쪽(`discovered_at`, 같으면 id 순)만 나중 쪽의 중복 후보로 낸다. 동시에 게이트해도 나중 쪽만 `duplicate`가 된다. `duplicate` 항목은 대표가 아니므로 `--id` 확인의 후보에서 빠진다.
 
@@ -202,11 +203,11 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 
 ### 설정
 
-`data/config.json`(git 제외, 개인 설정)을 `src/config.rs`의 기본값 위에 덮어 읽는다. 처음에는 `ach init`이 `data/config.example.json`을 `data/config.json`으로 복사한다. 파일이 없으면 기본값을 쓴다. 적지 않은 키는 기본값을 쓴다. 사전 값 키(`model_by_level`, `runner_args`, `persona`, `schedule`, `agent_models`)는 적은 키만 덮는다. 예: `{"runner_args": {"omp": []}}`은 omp 인자만 바꾸고 다른 러너의 기본값은 그대로 둔다. 레벨 키는 문자열 `"1"`~`"5"`다.
+`data/config.json`(git 제외, 개인 설정)을 `src/config.rs`의 기본값 위에 덮어 읽는다. 처음에는 `ach init`이 `data/config.example.json`을 `data/config.json`으로 복사한다. 파일이 없으면 기본값을 쓴다. 적지 않은 키는 기본값을 쓴다. 사전 값 키(`model_by_level`, `runner_args`, `persona`, `schedule`, `agent_models`, `cleanup`)는 적은 키만 덮는다. 예: `{"runner_args": {"omp": []}}`은 omp 인자만 바꾸고 다른 러너의 기본값은 그대로 둔다. 레벨 키는 문자열 `"1"`~`"5"`다.
 
 바꾸기: `ach config set <키> <값>`·`unset <키>`(아래 CLI 표). 키는 점으로 이은 경로(`schedule.cron`, `agent_models.ContestJudge`, `model_by_level.3`)다. `set`은 값이 JSON으로 읽히면(숫자, `true`/`false`, `null`, `"..."`, `[...]`, `{...}`) JSON으로, 아니면 문자열로 넣고, 가는 길에 없는 객체는 만든다. 쓰기 전에 기본값과 합친 설정 전체를 아래 검사로 확인하고, 통과할 때만 원자적으로 0600으로 쓴다. 통과하지 못하면 거절하고 파일은 그대로다. `unset`은 파일에서 키를 지워 기본값이 다시 적용되게 한다(파일에 없는 키면 오류).
 
-검사: 모르는 키는 `unknown field ...`로 거절한다(`persona`, `schedule` 안도 같다). 값은 읽을 때 검사한다. `runner`는 코어에 들어 있는 어댑터 이름, `workspace`는 `orca`·`tmux`·`headless`·`terminal`, `schedule.scheduler`는 `orca`·`launchd`·`cron`, `schedule.cron`은 아래 정기 실행 절의 문법, `schedule.scout_hours`는 0~23의 cron 시 필드(빈 값 허용)여야 한다. 레벨별 사전 키는 `1`~`5`만 받는다. 메모리 값은 유한한 0 이상의 수, `ram_gb_per_worker`는 0보다 커야 하고, `collect_pages`는 1 이상이다. 설정 오류는 모두 설정 파일 경로로 시작한다.
+검사: 모르는 키는 `unknown field ...`로 거절한다(`persona`, `schedule`, `cleanup` 안도 같다). 값은 읽을 때 검사한다. `runner`는 코어에 들어 있는 어댑터 이름, `workspace`는 `orca`·`tmux`·`headless`·`terminal`, `schedule.scheduler`는 `orca`·`launchd`·`cron`, `schedule.cron`은 아래 정기 실행 절의 문법, `schedule.scout_hours`는 0~23의 cron 시 필드(빈 값 허용)여야 한다. 레벨별 사전 키는 `1`~`5`만 받는다. 메모리 값은 유한한 0 이상의 수, `ram_gb_per_worker`는 0보다 커야 하고, `collect_pages`는 1 이상이다. 설정 오류는 모두 설정 파일 경로로 시작한다.
 
 | 키 | 기본값 | 뜻 |
 |---|---|---|
@@ -237,6 +238,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `schedule.scout_hours` | `"0-5"` | 정기 실행이 ContestScout 웹 검색을 함께 하는 시(cron 시 필드 문법, 현지 시각). 빈 값이면 하지 않는다 |
 | `agent_models` | `{}` | 하네스 에이전트 이름(`agents/<이름>.md`) → 러너 문법의 모델 지정(omp: `provider/model:effort` 또는 `@역할`). `ach install`이 설정 러너에 적용한다(10절 `apply_agent_models`). `null`은 하네스가 전에 적용한 선택을 지운다. 파일에서 키를 지우기만 하면(`config unset`) 러너에 적용된 값은 그대로 남는다. 없는 에이전트 이름은 `install`이 거절하고 `doctor`가 실패로 알린다 |
 | `delegation` | `{"enabled": false, "granted_at": "", "note": "", "contest_ids": [], "allow_personalization": false, "video_score_exempt": false, "concept_selection": false}` | 사용자가 준 제출 승인 상시 위임(9절). 기본은 꺼짐. `enabled: true`는 `granted_at`(위임 시각)과 `note`(위임 요지)가 비어 있지 않아야 받아들인다. `contest_ids`가 비면 모든 공모전, 아니면 그 id만. `allow_personalization`은 위임 승인 뒤 승인 범위 안의 기존 개인 항목·기존 서명 채우기(`ach readiness --personalized`)를, `video_score_exempt`는 영상 공모전의 위임 승인에서 점수 조건 면제를, `concept_selection`은 창작물 콘셉트 카드 선택 위임을 켠다. 참가비·결제, 새 계정, 새 동의, 새 서명, 레벨 5 계획 승인은 어떤 값으로도 위임되지 않는다. 사용자(또는 사용자의 직접 지시를 받은 메인 세션)만 바꾸고, 공모전 세션(`ACH_SESSION`) 안에서는 바꿀 수 없다. 철회는 `ach config set delegation.enabled false` |
+| `cleanup` | `{"remote_assets": false, "purge": false}` | 끝난 공모전 정리(`ach clean`과 `tick`의 정리 순회, 16절)의 방식. `cleanup.remote_assets`가 `true`면 git이 추적하지 않는 제출본을 `data/archive/<id>/`에 복사하는 대신 공모전 저장소(github.com)의 GitHub 릴리스 `ach-submission`에 올린다(`.private/`와 개인 항목 사본은 그대로 로컬 보관, `gh` 로그인 필요). `cleanup.purge`가 `true`면 폴더를 휴지통으로 옮기지 않고 완전히 지운다. 정리 순회도 이 값을 따른다. 기본값은 0.10.0 이전 동작과 같다. 예: `ach config set cleanup.remote_assets true` |
 | `new_work_frozen` | `false` | 새 작업 동결. `true`면 `collect`, `add`, `gate`, `route`, `launch`(`--force`도), `tick`의 수집·자동 실행, 대기열 컨트롤러의 새 시작을 모두 거절한다. 이미 진행 중인 공모전의 체크포인트·재조정·복구·승인·제출 트랜잭션·정리는 그대로 된다. 사용자(또는 사용자의 직접 지시를 받은 메인 세션)만 `ach config set new_work_frozen true\|false`로 바꾼다. 동결을 풀어도 대기 중인 공모전을 몰래 시작하지 않는다 |
 
 <p>표 2. 설정 키</p>
@@ -265,7 +267,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `ach launch <id> [--dry-run] [--force]` | 설정 러너를 설정 작업 환경에서 `env ACH_SESSION=<id> PATH=<클론>/bin:… <명령>`으로 띄우고 `running`으로 옮긴다. 전체 상한, 그 레벨의 상한, 메모리 예산(메모리 압박 포함) 중 하나라도 여유가 없으면 거절한다(`--force`로만 넘김). 용량 검사와 실행은 `data/launch.lock`으로 직렬화한다. `--dry-run`은 아무것도 쓰지 않고 명령과 지시문만 보여 준다. JSON은 `prompt`(실제 실행이 쓸 지시문 경로), `prompt_text`, `warnings`(PATH에 없는 러너·작업 환경 실행 파일)를 담고, 텍스트에도 경고를 낸다 |
 | `ach peek <id> [--lines N]` | 띄운 세션의 화면(orca, tmux)이나 로그(headless) 끝 N줄(기본 40) |
 | `ach check <id>` | 공모전 폴더와 커밋 메시지에서 페르소나 흔적을 찾는다(12절) |
-| `ach transition <id> <상태> [--note N \| --note-file F] [--by 누가] [--persona-ok 사유] [--score-ok 사유]` | 상태를 옮긴다(4절 규칙, 레벨 5 승인 규칙, `awaiting_approval` 페르소나 검사·점수 관문). `plan_review → running`(`ach approve`만), `→ submitted`(`ach submit`만), `submitted`·`followup_pending → running`(`ach resume`만)은 거절한다. `--score-ok`는 점수 관문을 사유와 함께 넘긴다(이 사유는 사용자 승인에서만 통한다). `--by` 기본 `agent` |
+| `ach transition <id> <상태> [--note N \| --note-file F] [--by 누가] [--persona-ok 사유] [--score-ok 사유]` | 상태를 옮긴다(4절 규칙, 레벨 5 승인 규칙, `awaiting_approval` 페르소나 검사·점수 관문). `plan_review → running`(`ach approve`만), `→ submitted`(`ach submit`만), `submitted`·`followup_pending → running`(`ach resume`만)은 거절한다. `--score-ok`는 점수 관문을 사유와 함께 넘긴다(이 사유는 사용자 승인에서만 통한다). `--by` 기본 `agent`. 자기 공모전의 세션(`ACH_SESSION`이 그 id) 안에서 `followup_pending`·`closed`·`skipped`·`duplicate`로 옮기면 상태를 저장한 뒤 마지막에 그 세션과 작업 공간을 닫는다(폴더는 그대로, 16절 "자기 세션 닫기") |
 | `ach readiness <id> [--file F] [--personalized]` | 제출 준비 기록(4절). `--file` 없이는 지금 기록을 보여 준다. `--file`은 다섯 필드와 `destination`(0.8.0부터 새 제출에 필요), 선택 필드 `submission_opens_at`(접수 개시 일시, 0.9.4)이 있는 JSON을 검사해(파일은 폴더 안의 일반 파일, 해시가 지금 파일과 같음, 레벨 2 이상은 최근 `final` 점수 `artifacts` 안) 지금 작업 판에 기록한다. `running`·`awaiting_approval`에서만 된다. `--personalized`는 유효한 제출 승인 뒤 `personalization_of`(승인된 `request_token`)가 있는 파일로 승인 범위 안의 별도 최종 사본을 기록한다(`destination`은 바꿀 수 없다. 위임 승인에는 `delegation.allow_personalization` 필요) |
 | `ach approval-status <id>` | 승인 판단 상태 `{id, revision, request_token, submit_approval_valid, eligible, reasons, readiness, latest_final, handoff}`와 페르소나·위임 정책 검사(4절). 0.8.0부터 `reasons`에 규칙 코드(`rules_pending_review`, `rules_gate_invalidated`, `rules_plan_invalidated`, `rules_final_invalidated`, 위임 승인에만 `rules_untracked`, 18절), 독립 평가 코드(위임 승인에만 `independent_final_missing`, `independent_final_stale`, 19절), 제출 시도 코드(`submission_intent_pending`, `submission_dispatching`, `submission_unknown`, 20절)가 들어갈 수 있다. 0.9.4부터 `handoff {status, reasons, user_approval_request, display {state, label, opens_at?}}`가 붙는다: 위임 인계가 같은 기록과 파일로 내릴 판단(세션 생존은 묻지 않는다)과 사람에게 보일 상태다(23절) |
 | `ach approve <id> (--note "<사용자 원문>" \| --note-file F) [--by 누가]` | 사용자 승인을 기록한다(9절). `plan_review`면 `plan` 승인을 남기고 `running`으로 옮기고, `awaiting_approval`이면 지금 작업 판·제출 준비 기록·점수에 묶인 `submit` 승인을 남긴다(상태는 그대로). 다른 상태는 오류다. 환경 변수 `ACH_SESSION`이 있으면(공모전 세션 안) 거절한다. `--by` 기본 `user` |
@@ -285,8 +287,8 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `ach profile show --for <id>` | 파일 전체(개인정보 포함). `--for`는 필수이고, 그 항목이 지금 작업 판의 유효한 `submit` 승인이 있는 `awaiting_approval`이거나 `submitted`일 때만 낸다(14절). 위임 승인이면 위임이 아직 켜져 있어야 한다 |
 | `ach score <id> --stage plan\|draft\|final --file <judge.json> [--note N \| --note-file F]` | ContestJudge 출력을 검증해 지금 작업 판과 함께 레지스트리 `scores`에 더한다(15절). 기준 행은 `gate.json` `criteria`와 정확히 같아야 하고(심사 단계·이름·공개 배점), 배점은 0보다 크며, 심사 단계+이름이 겹치면 안 되고, `total`은 100점 환산 합과 0.5 이내로 같아야 한다. `final`은 `artifacts[{path, sha256}]`가 하나 이상 있고 해시가 지금 파일과 같아야 한다. `final`에 `evaluation_id`·`assessment_id`가 있으면 그 독립 평가와 총점·목표·판정·기준·원본 파일이 정확히 같아야 하고 그 묶음이 점수에 남는다(19절). 기록된 점수에는 그때의 규칙 기준 `rules_binding`이 붙고, 새 `plan`·`final` 점수는 그 단계의 규칙 무효를 푼다(18절). 승인 뒤 새 `final`을 기록하면 그 승인은 효력을 잃는다. 작업 판이 붙지 않은 예전 `final`은 새 승인의 근거가 되지 않는다 |
 | `ach score <id>` | 점수 이력(시각, 단계, 총점/목표, 판정, 가장 많이 깎인 기준 셋) |
-| `ach clean <id> [--dry-run] [--purge] [--force]` | 제출 끝난 공모전의 세션을 닫고 로컬 폴더를 휴지통으로 옮긴다(16절). 조건이 하나라도 어긋나면 이유를 나열하고 아무것도 지우지 않는다. 풀리지 않은 제출 시도(`intent`·`dispatching`·`unknown`)가 있으면 `--force`로도 지우지 않는다. `--purge`는 완전히 지우고, `--force`는 그 밖의 조건 검사를 건너뛴다(폴더가 없으면 멈추지 않고 문제로 적는다). `--dry-run`은 검사 결과와 할 일만 보여 준다 |
-| `ach clean --all [--dry-run]` | `submitted`·`closed` 항목 전부를 같은 방식으로 훑어 정리한다 |
+| `ach clean <id> [--dry-run] [--purge] [--force] [--note N \| --note-file F]` | 끝난 공모전(`submitted`·`closed`·`skipped`·`duplicate`)의 세션을 닫고 로컬 폴더를 휴지통으로 옮긴다(16절). 조건이 하나라도 어긋나면 이유를 나열하고 아무것도 지우지 않는다. 풀리지 않은 제출 시도(`intent`·`dispatching`·`unknown`)가 있으면 `--force`로도 지우지 않는다. `--purge`(또는 설정 `cleanup.purge`)는 완전히 지우고, `--force`는 그 밖의 조건 검사를 건너뛴다(폴더가 없으면 멈추지 않고 문제로 적는다). `--dry-run`은 검사 결과와 할 일만 보여 준다. 설정 `cleanup.remote_assets`면 git이 추적하지 않는 제출본을 GitHub 릴리스 `ach-submission`에 올리고 확인한 뒤에만 지운다. `--note`·`--note-file`은 세션의 마감 보고로 `history` note 앞에 붙는다. 자기 세션 안에서 실행하면 마지막에 그 세션을 닫는다 |
+| `ach clean --all [--dry-run]` | 정리할 수 있는 상태(`submitted`·`closed`·`skipped`·`duplicate`)의 항목 가운데 남은 일이 있는 것만 같은 방식으로 훑어 정리한다: 폴더가 아직 있거나, 폴더를 옮긴 뒤 멈춘 정리(제출 기록부에만 `folder_removed_at`이 있음)다. `skipped`·`duplicate`는 그 상태가 된 지 7일이 지나고 폴더에 7일 동안 커밋이 없을 때만 고른다. 폴더가 이미 없는 항목은 고르지 않는다(16절) |
 | `ach restart <id> [--restore UUID] [--dry-run]` | `running`·`awaiting_approval`·`plan_review` 세션을 같은 세션 기록으로 다시 띄운다(10절 "세션 다시 열기와 닫기"). 상태와 작업 판은 그대로다 |
 | `ach resume <id> [--restore UUID] [--dry-run]` | `submitted`·`followup_pending` 항목의 실제 후속 작업을 재개한다. 용량을 확인하고 세션을 연 뒤에만 `running`으로 옮긴다(새 작업 판) |
 | `ach session-close <id> --expected-state S --expected-history N [--dry-run]` | 끝난 공모전(`submitted`·`followup_pending`·`closed`·`skipped`·`duplicate`)의 세션만 닫는다. 폴더는 지우지 않는다. `ACH_SESSION` 안에서는 거절한다 |
@@ -299,7 +301,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `ach autorun` | 설정 러너의 한 번 실행 명령으로 `harness/prompts/automation.md`를 한 번 수행하고 `data/logs/autorun-<시각>.log`에 남긴다. launchd·cron 작업이 이 명령을 돈다 |
 | `ach doctor` | 읽기만 하는 점검. 체크아웃, 버전(바이너리 커밋과 체크아웃 HEAD. 그 사이 커밋이 문서(`README*.md`, `CONTRIBUTING*.md`, `SECURITY*.md`, `CHANGELOG*.md`, `docs/`, `references/`, `LICENSE`)만 바꿨으면 ok, 바이너리 커밋이 클론 이력에 없으면 경고), OS(macOS·Linux), 설정(읽기·검사, 파일이 없으면 경고), 레지스트리·기록부 읽기, `data/` 권한, git 커밋 신원(`git var GIT_AUTHOR_IDENT`), `gh`와 `gh auth status`, 러너 실행 파일과 이 체크아웃용 설치(`installed`, 10절), 작업 환경 실행 파일(orca면 `orca_repo_path`가 Orca 프로젝트인지), `agent_models`(없는 에이전트 이름은 실패, 러너가 적용한 모델이 설정과 다르면 경고·고치는 법 `ach install`, 비어 있으면 ok "기본 역할 모델", 러너가 알려 주지 않으면 ok), `contests_root`, 사용자 정보 파일(있음·0600·예시 자리표시자 없음), 메모리 읽기, 설정 스케줄러의 정기 실행 설치·일치와 다른 스케줄러 중복을 본다. 항목마다 고치는 법을 낸다. 텍스트는 `[ok]`/`[경고]`/`[실패]` 줄과 `실패 n건, 경고 m건`, JSON은 `{"checks":[{name, level: ok\|warn\|fail, detail, fix?}]}`. 실패가 하나라도 있으면 종료 코드 1 |
 | `ach --version` | `<버전> (<12자리 git sha>)` |
-| `ach contract [--json]` | 이 바이너리의 인터페이스 계약 `{protocol: 2, version: "0.9.4", capabilities: [...]}`. 관리 컨트롤러는 무엇이든 쓰기 전에 `protocol == 2`를 확인한다(21절). 0.9.2부터 `capabilities`에 `delegated_handoff`가 있다 |
+| `ach contract [--json]` | 이 바이너리의 인터페이스 계약 `{protocol: 2, version: "0.10.0", capabilities: [...]}`. 관리 컨트롤러는 무엇이든 쓰기 전에 `protocol == 2`를 확인한다(21절). 0.9.2부터 `capabilities`에 `delegated_handoff`가, 0.10.0부터 `remote_assets`(16절 원격 보관)와 `self_close`(16절 자기 세션 닫기)가 있다 |
 | `ach checkpoint <id> [--file F]` | 단계 체크포인트(17절). `--file`이면 기록하고, 없으면 마지막 체크포인트를 보여 준다 |
 | `ach reconcile [<id>] [--apply]` | 기록된 세션과 작업 공간을 관측한다(17절). 기본은 읽기 전용이고, `--apply`는 관측 결과만 저장한다(띄우거나 닫지 않는다) |
 | `ach recover <id> --expected-observation <토큰> [--dry-run]` | 모든 복구 조건이 맞을 때만 같은 대화 기록으로 세션을 다시 연다(17절) |
@@ -557,7 +559,7 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 - `ach restart <id> [--restore UUID] [--dry-run]`: `running`·`awaiting_approval`·`plan_review` 세션을 같은 대화 기록으로 다시 띄운다(멈추거나 끊긴 세션 등). `--restore`가 없으면 항목에 저장된 세션 기록이나 러너의 `session_records`가 내는 기록 하나를 쓰고, 기록이 없거나 여럿이라 고를 수 없으면 기록을 버리지 않고 거절한다. 상태와 작업 판은 바뀌지 않는다.
 - `ach resume <id> [--restore UUID] [--dry-run]`: `submitted`·`followup_pending` 항목의 실제 후속 작업(본선 준비 등)을 재개한다. `data/launch.lock` 아래에서 용량을 확인하고 세션을 실제로 연 뒤에만 `running`으로 옮긴다(새 작업 판). 저장된 기록이 없으면 경고와 함께 지시문과 기존 결과물로 새로 시작한다.
 - 두 명령 모두 `ACH_SESSION`, `PATH`, `runner_args`, 기록된 작업 환경·러너를 그대로 쓰고, 기록 복원은 러너의 `restore`(표 8)로 한다. 어댑터가 복원을 지원하지 않으면 명시적인 오류를 낸다. 실패하면 항목을 `running`으로 남기지 않는다.
-- `ach session-close <id> --expected-state S --expected-history N [--dry-run]`: 끝난 공모전(`submitted`·`followup_pending`·`closed`·`skipped`·`duplicate`)의 세션만 닫는다. 레지스트리 잠금 아래에서 상태와 `history` 길이가 기대값과 같을 때만 기록된 작업 환경으로 닫고, 작업 환경의 `is_open`이 더는 살아 있다고 하지 않을 때(알 수 없는 백엔드는 `close` 성공)까지 확인한 뒤에만 세션 handle을 지운다. 실패하면 handle을 남겨 다시 시도할 수 있게 한다. 폴더는 지우지 않는다(16절 `ach clean`). 공모전 세션(`ACH_SESSION`) 안에서는 거절한다.
+- `ach session-close <id> --expected-state S --expected-history N [--dry-run]`: 끝난 공모전(`submitted`·`followup_pending`·`closed`·`skipped`·`duplicate`)의 세션만 닫는다. 레지스트리 잠금 아래에서 상태와 `history` 길이가 기대값과 같을 때만 기록된 작업 환경으로 닫고, 작업 환경의 `is_open`이 더는 살아 있다고 하지 않을 때(알 수 없는 백엔드는 `close` 성공)까지 확인한 뒤에만 세션 handle을 지운다. 실패하면 handle을 남겨 다시 시도할 수 있게 한다. 폴더는 지우지 않는다(16절 `ach clean`). 공모전 세션(`ACH_SESSION`) 안에서는 거절한다. 공모전 세션은 이 명령 대신 자기 공모전을 끝내는 `ach transition`·`ach clean`으로 스스로 닫히므로(16절 "자기 세션 닫기"), 이 명령은 그렇게 닫히지 않고 남은 세션에 쓴다.
 - 작업 환경 인터페이스(`src/workspaces/mod.rs`의 `Workspace`)는 `close(handle)`과 함께 `is_open(handle)`을 둔다. `Some(true)`는 아직 살아 있음, `Some(false)`는 사라짐, `None`은 백엔드가 알 수 없음이다(기본값). orca·tmux·headless는 상태를 알려 준다. 닫기 확인은 공용 도우미 `close_confirmed`가 맡는다.
 - 작업 공간을 관리하는 백엔드는 `live_terminals(workspace_id)`로 현재 터미널의 완전한 목록도 제공한다. 저장된 handle이 만료됐으면 `close_recorded`가 이 목록을 확인한다. 다른 터미널이 남아 있거나 목록이 불완전하면 재시작·작업 공간 제거를 거절하며, 최신·첫 번째 터미널을 임의로 같은 세션으로 간주하지 않는다. 기본 shell도 유휴 여부를 확정할 수 없으면 보존한다. workspace 제거 직전에는 `ensure_no_other_terminals`로 다시 확인한다.
 
@@ -629,6 +631,7 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 | `source` | `harness` \| `manual` \| `import` | `submit`(제출 트랜잭션 확인)이 남긴 것, `submitted add`로 직접 적은 것(보관용 기록이며 새 제출을 허가하지 않는다), `submitted import`로 옮긴 것 |
 | `repo` | 문자열(선택) | 원격 저장소 URL. `ach clean`이 기록해 나중에 `git clone`으로 되살릴 수 있게 한다(16절) |
 | `folder_removed_at` | ISO 8601(선택) | `ach clean`이 로컬 폴더를 정리한 시각 |
+| `release` | 객체(선택) | `cleanup.remote_assets`로 올린 원격 보관 기록 `{repo, tag, url, files: [{path, asset, bytes, sha256}]}`. 태그는 `ach-submission`이다(16절) |
 
 <p>표 12. 제출 기록부 항목</p>
 
@@ -730,39 +733,61 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 
 ## 16. 제출 끝난 공모전 정리
 
-제출까지 끝난 공모전은 문제가 없으면 세션을 닫고 로컬 폴더를 지운다. 결과물은 원격 저장소와 제출 기록부에 남는다.
+제출까지 끝난 공모전과 그만둔 공모전(`skipped`·`duplicate`)은 문제가 없으면 세션을 닫고 로컬 폴더를 지운다. 결과물은 원격 저장소에, 제출 기록은 제출 기록부에 남는다.
 
-명령: `ach clean <id> [--dry-run] [--purge] [--force]`, `ach clean --all [--dry-run]`(`submitted`·`closed` 항목 전부).
+명령: `ach clean <id> [--dry-run] [--purge] [--force] [--note N | --note-file F]`, `ach clean --all [--dry-run]`.
 
-조건(모두 만족해야 지운다. 하나라도 어긋나면 이유를 `problems`에 나열하고 아무것도 지우지 않는다. `--force`는 1~4 검사를 건너뛰지만 5는 건너뛰지 않으며, 폴더가 없으면 멈추지 않고 `problems`에 적는다):
+`--all`이 고르는 항목: 정리할 수 있는 상태(`submitted`·`closed`·`skipped`·`duplicate`)이고 남은 일이 있는 항목, 곧 폴더가 아직 있거나 폴더를 옮긴 뒤 멈춘 정리(제출 기록부 항목에는 `folder_removed_at`이 있고 레지스트리에는 아직 없음)인 항목만이다. 폴더가 이미 없는 항목은 고르지 않는다(0.10.0 이전에는 그런 항목이 실행마다 실패로 보고됐다). 그런 항목에 `ach clean <id>`를 실행하면 여전히 `폴더가 없다: …`로 답한다. `skipped`·`duplicate`는 그 상태가 된 지 7일이 지나고 폴더의 마지막 커밋도 7일 이상 지났을 때만 고른다(정본 `ABANDONED_IDLE_DAYS`). 그만둔 공모전의 폴더에서 사람이 손으로 계속 작업하고 있을 수 있기 때문이다. 마지막 커밋 시각을 읽지 못하는 폴더는 고르지 않는다. `ach clean <id>`는 기다리지 않는다.
 
-1. 상태가 `submitted` 또는 `closed`다.
-2. 제출 기록부(13절)에 이 공모전 기록이 있다.
+설정(6절 `cleanup`): `cleanup.purge`가 `true`면 `--purge` 없이도 폴더를 완전히 지운다(`--purge`는 설정과 관계없이 그 실행만 완전히 지운다). `cleanup.remote_assets`가 `true`면 git이 추적하지 않는 제출본을 로컬 보관 대신 공모전 저장소의 GitHub 릴리스에 올린다(아래 "원격 보관"). 두 값 모두 기본은 `false`이고, 이때 동작은 0.10.0 이전과 같다.
+
+조건(모두 만족해야 지운다. 하나라도 어긋나면 이유를 `problems`에 나열하고 아무것도 지우지 않는다. `--force`는 1~4 검사를 건너뛰지만 5·6은 건너뛰지 않으며, 폴더가 없으면 멈추지 않고 `problems`에 적는다):
+
+1. 상태가 `submitted`·`closed`·`skipped`·`duplicate` 중 하나다(아니면 `상태가 <state>다(submitted·closed·skipped·duplicate만 정리한다)`).
+2. 제출 기록부(13절)에 이 공모전 기록이 있다. `skipped`·`duplicate`는 제출한 것이 없으므로 이 조건을 보지 않는다.
 3. 폴더가 git 저장소이고 원격 upstream이 있으며, 작업 트리가 깨끗하고(`git status --porcelain`이 비어 있음, 무시되지 않은 untracked 파일 없음), push 안 된 커밋이 없다(먼저 `git fetch`, `git rev-list @{u}..HEAD`가 비어 있음). 예외는 하나다: 커밋된 `CONTEST.md` 위에 하네스가 브리프를 덧붙인 변경(작업 트리의 `CONTEST.md`가 커밋된 본문 앞에 글을 더한 것뿐이고, 더한 글에서 끝의 `---` 구분선을 뺀 부분이 그 폴더의 `.private/controller-brief.md`에 그대로 들어 있음)은 막지 않고 아래 2단계에서 그 작업 트리 사본을 보관한다. 본문을 고쳤거나 브리프에 없는 글이거나 다른 파일이 바뀌었으면 그대로 막는다.
 4. 레지스트리 `submissions[].files`에 적힌 파일이 git이나 폴더에 있다. git이 추적하지 않는 제출본(서명본 등)은 문제가 아니고 아래 2단계에서 보관된다. git에도 폴더에도 없으면 지우지 않는다.
 5. 풀리지 않은 제출 시도(`intent`·`dispatching`·`unknown`, 20절)가 없다. 결과를 모르는 제출의 증거가 담긴 폴더는 어떤 플래그로도 지우지 않는다.
+6. `submitted`·`closed`는 최근 제출 준비 기록(4절)의 `followup_required`가 `true`이거나 그 값이 없으면 지우지 않는다(제출 준비 기록이 없는 항목은 막지 않는다). `skipped`·`duplicate`는 이 값을 보지 않는다.
 
-동작(`git fetch`와 조건 검사는 레지스트리 읽기 잠금 아래에서 하고, 그 뒤 항목마다 쓰기 잠금 아래에서 다시 확인하고 정리한다. `--all`에서 한 항목이 실패하면 그 항목은 실패 결과가 되고 다른 항목은 그대로 저장된다):
+동작(`git fetch`와 조건 검사는 레지스트리 읽기 잠금 아래에서 하고, 원격 보관의 올리기도 쓰기 잠금을 잡기 전에 한다. 그 뒤 항목마다 쓰기 잠금 아래에서 다시 확인하고 정리한다. `--all`에서 한 항목이 실패하면 그 항목은 실패 결과가 되고 다른 항목은 그대로 저장된다):
 
 1. 세션 닫기: `session`의 작업 환경으로 handle을 닫는다(Orca 터미널 닫기, tmux 창 종료, headless 프로세스 종료). 작업 공간이 있으면 제거한다(Orca worktree). 작업 공간 제거는 그 안에 기록되지 않은 터미널이 남아 있지 않을 때만 한다. 하네스가 그 공모전용으로 만든 Orca 폴더 작업 공간(주석 `harness <id>`)에서 Orca가 스스로 연 빈 셸만 기록 없이 닫는다: 연결되어 있고, 제목이 Orca 기본값(`Terminal <번호>`)이며, 에이전트가 아니고, `terminal read`의 출력 전체(잘리지 않음)가 같은 프롬프트 줄뿐이고 입력창에 글이 없어야 한다. 명령을 친 흔적이나 출력이 있거나, 이름을 붙였거나, 다른 공모전·사용자의 작업 공간이면 닫지 않고 정리를 멈춘다. 세션을 닫지 못하면 폴더를 그대로 두고 세션 기록도 남긴다.
-2. 보관: git이 추적하지 않는 제출본, 공모전 폴더의 `.private/` 안 파일(접수 증빙, 폼 수정 링크, 개인정보가 든 사본), 위 3번 예외에 해당하는 `CONTEST.md`의 작업 트리 사본을 `data/archive/<id>/`(git 제외, 권한 0700)로 복사한다. `..`, 절대 경로, 폴더 밖을 가리키는 심볼릭 링크는 복사하지 않는다. 그 밖의 git 제외 파일(렌더, 캐시, 가상 환경)은 개수와 용량만 `actions`에 적고 폴더와 함께 보낸다.
-3. 제출 기록부: 폴더를 옮기기 전에 해당 항목에 `repo`(원격 URL), `folder_removed_at`, `archive`(보관 경로)를 기록한다. 폴더 이동이 실패하면 기록부를 되돌린다.
-4. 폴더 삭제: 기본은 휴지통으로 옮긴다(macOS `~/.Trash/<이름>-<시각>`, Linux XDG 휴지통 `$XDG_DATA_HOME/Trash/files`(기본 `~/.local/share/Trash/files`)에 `.trashinfo`와 함께, 휴지통이 없으면 저장소 `data/trash/`). `--purge`면 완전히 지운다.
-5. 레지스트리: `session`을 `null`로, 새 필드 `folder_removed_at`에 시각을 쓴다. `folder`는 그대로 둔다. 상태는 바꾸지 않고 `history`에 같은 상태로 note `로컬 폴더 정리: <휴지통 경로 또는 삭제> / 보관: <경로>`를 남긴다. 자기 세션 안에서 정리했으면 닫아야 할 세션을 `pending_close {workspace, handle, workspace_id, since}`로 함께 저장하고, 그 뒤 맨 마지막에 세션을 닫는다. 이 기록은 닫기가 확인되면 지운다.
+2. 보관: git이 추적하지 않는 제출본, 공모전 폴더의 `.private/` 안 파일(접수 증빙, 폼 수정 링크, 개인정보가 든 사본), 위 3번 예외에 해당하는 `CONTEST.md`의 작업 트리 사본을 `data/archive/<id>/`(git 제외, 권한 0700)로 복사한다. `..`, 절대 경로, 폴더 밖을 가리키는 심볼릭 링크는 복사하지 않는다. 그 밖의 git 제외 파일(렌더, 캐시, 가상 환경)은 개수와 용량만 `actions`에 적고 폴더와 함께 보낸다. `cleanup.remote_assets`가 `true`이면 제출본 가운데 원격에 올릴 수 있는 파일은 로컬 보관 대신 GitHub 릴리스에 올린다(아래 "원격 보관"). 원격 보관 확인은 세션 닫기보다 먼저 하며, 확인하지 못하면 세션도 닫지 않는다.
+3. 제출 기록부: 폴더를 옮기기 전에 해당 항목에 `repo`(원격 URL), `folder_removed_at`, `archive`(보관 경로), `release`(원격 보관 기록, 있을 때만)를 기록한다. 기록부에 항목이 없는 `skipped`·`duplicate`는 기록부를 쓰지 않는다. 폴더 이동이 실패하면 기록부를 되돌린다.
+4. 폴더 삭제: 기본은 휴지통으로 옮긴다(macOS `~/.Trash/<이름>-<시각>`, Linux XDG 휴지통 `$XDG_DATA_HOME/Trash/files`(기본 `~/.local/share/Trash/files`)에 `.trashinfo`와 함께, 휴지통이 없으면 저장소 `data/trash/`). `--purge`나 설정 `cleanup.purge`면 완전히 지운다.
+5. 레지스트리: `session`을 `null`로, 새 필드 `folder_removed_at`에 시각을 쓴다. `folder`는 그대로 둔다. 원격 보관을 했으면 `extra.release`에 그 기록을 쓴다. 상태는 바꾸지 않고 `history`에 같은 상태로 note `[<마감 보고> / ]로컬 폴더 정리: <휴지통 경로 또는 삭제>[ / 보관: <경로>][ / 원격 보관: <URL>(<n>개)]`를 남긴다(대괄호 부분은 해당할 때만). 자기 세션 안에서 정리했으면 닫아야 할 세션을 `pending_close {workspace, handle, workspace_id, since}`로 함께 저장하고, 그 뒤 맨 마지막에 세션을 닫는다. 이 기록은 닫기가 확인되면 지운다.
 6. `<contests_root>/.shared/existing_contests.md`의 줄은 지우지 않는다(중복 대조용).
 
-출력 JSON: `{id, ok, problems: [...], actions: [...], trash: <경로 또는 null>, archive: <경로 또는 null>}`. `--all`이면 이 객체의 배열이다.
+원격 보관(`cleanup.remote_assets: true`, 정본 `src/assets.rs`):
+
+- 대상: 레지스트리 `submissions[].files`에 적힌 파일 가운데 git이 추적하지 않고 폴더에 있는 파일. 다음은 빼고 예전처럼 로컬 보관 `data/archive/<id>/`(권한 0700)에 둔다: `.private/` 아래 파일, 개인 항목 사본(제출 준비 기록의 `artifacts` 가운데 `source`가 자기 경로와 다른 파일, `ach readiness --personalized`가 기록한다), 하네스 브리프가 덧붙은 `CONTEST.md` 작업 트리 사본, 2 GiB 이상인 파일(GitHub 릴리스 자산의 한도). 제출본이 아닌 `.private/` 파일도 모두 로컬 보관으로 간다.
+- 조건: `origin`의 설정값(`git config --get remote.origin.url`, `insteadOf` 치환 전)이 github.com 저장소(`https://github.com/o/r(.git)`, `git@github.com:o/r(.git)`, `ssh://git@github.com/o/r(.git)`)일 때만 올린다. 아니면 모두 예전처럼 로컬에 보관한다. `gh`가 `PATH`에 있고 로그인돼 있어야 한다(`ach route`와 같다).
+- 위치: 그 저장소의 릴리스 태그 `ach-submission`. 없으면 지금 `HEAD` 커밋에 만들고(`gh release create`), `gh release upload --clobber`로 올린다. 자산 이름은 ASCII `<nn>-<SHA-256 앞 12자리 hex>.<확장자>`다(확장자는 ASCII 영숫자 8자 이하면 소문자로, 아니면 `bin`). GitHub가 그 밖의 글자를 바꾸기 때문이다. 자산 `MANIFEST.json`(`{tag, files: [{path, asset, bytes, sha256}]}`)이 자산마다 폴더 기준 상대 경로를 적는다.
+- 확인: 올린 뒤 `repos/<o>/<r>/releases/tags/ach-submission`을 읽어 파일마다 같은 이름·같은 `size`·`digest == "sha256:<hex>"`인 자산이 있어야 한다. 자산이 없거나, 크기나 digest가 다르거나, GitHub가 digest를 알려 주지 않으면 폴더를 그대로 둔다: `ok: false`, 문제 `제출본을 원격에 보관하지 못해 폴더를 그대로 두었다: <이유>`이고 세션 닫기·폴더 이동·기록은 하지 않는다(`.private/` 파일은 이미 로컬 보관에 복사됐을 수 있고, 다시 실행하면 같은 사본은 건너뛴다).
+- 잠금: 올리기는 `git fetch`처럼 레지스트리 잠금 밖에서 하고, 잠금 아래에서 파일마다 다시 해시해 올린 것과 같아야 한다(다르면 `원격에 올린 뒤 파일이 바뀌었다`).
+- 기록: 레지스트리 `extra.release`와 제출 기록부 항목의 `release`가 `{repo, tag, url, files: [{path, asset, bytes, sha256}]}`를 가진다. `history` note에는 ` / 원격 보관: <url>(<n>개)`가 붙는다.
+- `--dry-run`: 할 일 줄 `제출본 <n>개를 GitHub 릴리스로: <owner/name> ach-submission`만 내고 네트워크를 쓰지 않는다.
+- 되살리기: `git clone <저장소>`와 `gh release download ach-submission -R <저장소>` 뒤 `MANIFEST.json`대로 이름을 되돌린다. `.private/`와 개인 항목 사본은 `data/archive/<id>/`에서 가져온다.
+
+마감 보고: `ach clean <id> --note N`(또는 `--note-file F`)은 세션이 메인 세션에 남기는 마감 보고(무엇을 어디에 냈는지, 접수 증빙이 어디 있는지, 무엇이 남았는지)다. 정리의 `history` note 앞에 붙는다. 다른 자유 글과 같이 가져온 글은 `--note-file`로 넘긴다. 다른 마무리(`followup_pending`·`closed`·`skipped`·`duplicate`)의 보고는 기존 `ach transition … --note-file`이다. 메인 세션은 `ach show <id>`로 읽고, 보드는 여전히 코드와 고정 문구만 보이고 note는 보이지 않는다.
+
+출력 JSON: `{id, ok, problems: [...], actions: [...], trash: <경로 또는 null>, archive: <경로 또는 null>, release: <URL 또는 null>}`. `--all`이면 이 객체의 배열이다.
 
 중간에 멈춘 정리: 폴더를 옮긴 뒤 레지스트리를 저장하기 전에 멈췄으면(제출 기록부에는 `folder_removed_at`이 있고 폴더는 없으며 레지스트리에는 없음) 다음 `ach clean`은 아무것도 다시 옮기지 않고 레지스트리 기록만 마친다(`folder_removed_at`은 제출 기록부의 값, note `중단된 정리 마무리: …`). 남아 있던 세션 기록은 `pending_close`로 옮겨 다음 정리 순회가 닫는다.
 
+자기 세션 닫기: 공모전 세션(`ACH_SESSION`이 그 id) 안에서 `ach transition <id> <상태>`로 자기 공모전을 `followup_pending`·`closed`·`skipped`·`duplicate`로 옮기면, 상태를 저장한 뒤 마지막 단계로 그 세션의 터미널과 작업 공간을 닫는다(Orca는 작업 공간을 제거해 터미널이 끝나고, tmux는 창, headless는 프로세스). 폴더는 그대로 둔다(폴더를 지우는 것은 `ach clean`뿐이다). 세션 기록은 `ach resume`을 위해 `runner`와 `session_id`(러너가 그 폴더에 저장한 세션이 하나뿐이면 채운 대화 id)를 남기고, `handle`·`workspace_id`는 `null`, `closed_at`에 시각을 쓴다. 닫아야 할 세션은 먼저 `pending_close`로 저장하고 닫기가 확인되면 지운다. 닫기가 실패하거나 도중에 멈추면 정리 순회가 마친다(`cleanup.recovered`). 실패하면 표준 오류에 `이 세션을 닫지 못했다(다음 정리 순회가 닫는다): …`를 내고 종료 코드는 0이다(전이는 기록됐다). `submitted`는 이런 상태가 아니다: `ach submit` 뒤 세션은 커밋·push하고 `ach clean <id>`(후속 불필요) 또는 `ach transition <id> followup_pending`(후속 필요)을 실행하며, 둘 다 세션의 마지막 명령이다. 그 뒤에는 아무것도 실행할 수 없으므로 커밋·push와 모든 기록은 그 명령 전에 한다.
+
 흐름:
 
-- 공모전 세션은 `ach submit` 뒤 제출 준비 기록의 `followup_required`로 정리 방식을 정한다. `false`면 `ach clean <id>`를 실행한다. 세션 안(`ACH_SESSION`이 그 id)에서 실행하면 보관·폴더 이동·기록 저장을 모두 끝낸 뒤 맨 마지막에 그 세션(과 작업 공간)을 닫으므로, 이 명령이 세션의 마지막 동작이다. 보관 위치에 같은 내용의 파일이 이미 있으면(중간에 멈춘 정리의 재실행) 건너뛰고, 내용이 다르면 정리를 멈춘다. `true`(본선·발표 등 미래 일정)면 할 일을 기록하고 `ach transition <id> followup_pending`으로 옮겨 폴더와 접수 증빙을 보존하면서 실행 슬롯을 반환한다. 실제 후속 작업은 `ach resume <id>`로만 다시 시작한다(10절 "세션 다시 열기와 닫기").
-- 정리 순회(`ach tick`, `new_work_frozen`이어도 하고 공모전 세션 안에서는 하지 않는다. 결과는 JSON `cleanup {recovered, cleaned, sessions_closed, refused}`): 세션이 스스로 정리하지 못했거나 그 뒤 멈춘 공모전을 이어서 정리한다. 남은 일만 하므로 재시작 뒤 같은 순회가 멈춘 곳에서 이어 간다.
-  1. `pending_close`가 있는 항목의 세션을 닫고(위 1단계의 빈 셸 규칙 그대로), 닫기가 확인되면 기록을 지운다. 확인되지 않으면 기록을 두고 다음 순회가 다시 한다.
-  2. `submitted` 항목 중 접수가 확정되고(`ach submit`으로 `confirmed`된 시도가 있고 그 확인에 `review_needed`가 없으며, `intent`·`dispatching`·`unknown` 시도가 없음), 최근 제출 준비 기록의 `followup_required`가 `false`이고, 폴더가 남아 있고, `submitted`가 된 지 30분이 지난 것을 `ach clean <id>`와 같은 검사로 정리한다(`--force`·`--purge` 없음). 원격 보존(커밋·push)을 포함한 위 조건이 어긋나면 지우지 않고 `refused`에 이유를 남긴다. `legacy-` 항목, 제출 트랜잭션이 없는 항목, `followup_required`가 `true`이거나 없는 항목은 정리하지 않는다.
+- 공모전 세션(제출 뒤): (1) `ach submit <id> --attempt A --file …`, (2) 결과물을 커밋·push, (3) 마감 보고를 `.private/note.txt`에 쓴다, (4) 제출 준비 기록의 `followup_required`가 `false`면 `ach clean <id> --dry-run`을 확인한 뒤 마지막 명령으로 `ach clean <id> --note-file .private/note.txt`를 실행한다(설정에 따라 제출본을 원격에 올리고, `.private/`를 보관하고, 폴더를 지우고, 기록한 뒤 자기 세션과 작업 공간을 닫는다). 보관 위치에 같은 내용의 파일이 이미 있으면(중간에 멈춘 정리의 재실행) 건너뛰고, 내용이 다르면 정리를 멈춘다. `true`(본선·발표 등 미래 일정)면 마지막 명령으로 `ach transition <id> followup_pending --note-file .private/note.txt`를 실행해 폴더와 접수 증빙을 보존하면서 실행 슬롯을 반환하고 자기 세션과 작업 공간을 닫는다. 실제 후속 작업은 `ach resume <id>`로만 다시 시작한다(10절 "세션 다시 열기와 닫기").
+- 그만두라는 지시를 받은 세션(`skipped`)은 가진 것을 push한 뒤 마지막 명령으로 `ach transition <id> skipped --note-file …`를 실행한다. 폴더는 모든 작업이 push돼 있으면 7일 뒤(위 `--all`과 같은 조건) 정리 순회가 지운다.
+- 메인 세션은 스스로 정리하거나 닫을 수 있는 세션을 대신해 정리하거나 닫지 않는다. 정리 순회는 남은 일만 마친다.
+- 정리 순회(`ach tick`, `new_work_frozen`이어도 하고 공모전 세션 안에서는 하지 않는다. 결과는 JSON `cleanup {recovered, cleaned, sessions_closed, refused}`): 세션이 스스로 정리하지 못했거나 그 뒤 멈춘 공모전을 이어서 정리한다. 남은 일만 하므로 재시작 뒤 같은 순회가 멈춘 곳에서 이어 간다. `--force`는 쓰지 않고, `cleanup.purge`와 `cleanup.remote_assets`는 설정대로 따른다.
+  1. `pending_close`가 있는 항목(자기 세션 안의 `ach clean`이나 `ach transition`이 닫지 못했거나 닫는 도중 멈춘 것)의 세션을 닫고(위 1단계의 빈 셸 규칙 그대로), 닫기가 확인되면 기록을 지운다. 확인되지 않으면 기록을 두고 다음 순회가 다시 한다.
+  2. `submitted` 항목 중 접수가 확정되고(`ach submit`으로 `confirmed`된 시도가 있고 그 확인에 `review_needed`가 없으며, `intent`·`dispatching`·`unknown` 시도가 없음), 최근 제출 준비 기록의 `followup_required`가 `false`이고, 폴더가 남아 있고, `submitted`가 된 지 30분이 지난 것을 `ach clean <id>`와 같은 검사로 정리한다. `skipped`·`duplicate` 항목은 폴더가 남아 있고, 풀리지 않은 제출 시도가 없고, 그 상태가 된 지 7일이 지나고 폴더에 7일 동안 커밋이 없으면(위 `--all`과 같은 조건) 같은 검사로 정리한다. 원격 보존(커밋·push)을 포함한 위 조건이 어긋나면 지우지 않고 `refused`에 이유를 남긴다. `legacy-` 항목, 제출 트랜잭션이 없는 `submitted` 항목, `followup_required`가 `true`이거나 없는 `submitted` 항목은 정리하지 않는다. `cleaned[]`의 항목에는 `release`(URL 또는 `null`)가 붙는다.
   3. 그 밖의 끝난 공모전(`submitted`·`followup_pending`·`closed`·`skipped`·`duplicate`)은 그 상태가 된 지 10분이 지나고 세션 기록(handle·작업 공간)이 남아 있으면 `ach session-close`와 같은 검사로 세션만 닫는다. 폴더는 지우지 않는다. 풀리지 않은 제출 시도가 있으면 세션도 닫지 않는다.
-- 정기 실행은 끝에 `ach clean --all`도 돌린다. 메인(컨트롤) 세션의 자동 정리는 제출 준비 기록의 `followup_required`가 `false`로 기록된 공모전만 정리하고, `true`이거나 구조화된 기록이 없는(0.7.0 이전) 공모전은 사용자가 요청할 때만 `ach clean`한다. 끝난 공모전의 남은 세션은 `ach session-close`로 닫는다(빈 셸 규칙은 위 1단계와 같다).
+- 정기 실행은 끝에 `ach clean --all`도 돌린다. 메인(컨트롤) 세션의 자동 정리는 순회 뒤에도 남은 것만 다룬다: 제출 준비 기록의 `followup_required`가 `false`로 기록된 공모전과 `skipped`·`duplicate`만 정리하고, `true`이거나 구조화된 기록이 없는(0.7.0 이전) 공모전은 사용자가 요청할 때만 `ach clean`한다. 스스로 닫지 못하고 남은 세션은 `ach session-close`로 닫는다(빈 셸 규칙은 위 1단계와 같다).
 - 메인 세션은 정리 결과(지운 폴더, 막힌 이유)를 사용자에게 알린다.
 
 ## 17. 런타임 체크포인트·재조정·복구

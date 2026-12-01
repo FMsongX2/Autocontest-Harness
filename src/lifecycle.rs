@@ -522,6 +522,19 @@ pub fn resume(id: &str, config: &Config, restore: Option<&str>, dry_run: bool) -
     reopen(id, config, Action::Resume, restore, dry_run, &budget::capacity)
 }
 
+/// Keep the conversation id in a session record for a later resume, while the runner's saved
+/// sessions for `folder` are still unambiguous (exactly one).
+pub(crate) fn remember_conversation(session: &mut Map<String, Value>, folder: Option<&str>) {
+    if !session.get("session_id").and_then(Value::as_str).is_some_and(valid_session_id)
+        && let (Some(runner), Some(folder)) =
+            (session.get("runner").and_then(Value::as_str).and_then(|r| runners::get(r).ok()), folder)
+        && let Some(ids) = runner.session_records(std::path::Path::new(folder))
+        && ids.len() == 1
+    {
+        session.insert("session_id".into(), json!(ids[0]));
+    }
+}
+
 /// `ach session-close <id> --expected-state S --expected-history N [--dry-run]`: stop the waiting
 /// session of a contest in one of [`CLOSE_STATES`] through its recorded backend. State and history
 /// length are compared under the registry lock at the moment of closing, so a contest that moved on
@@ -581,17 +594,7 @@ pub fn close_idle(id: &str, expected_state: &str, expected_history: usize, dry_r
             crate::bail!("{id}: 세션 기록이 그사이 바뀌었다. 닫지 않았다");
         }
         let mut session = session_map(current);
-        // Keep the conversation id for a later resume while the record is still unambiguous.
-        if !session.get("session_id").and_then(Value::as_str).is_some_and(valid_session_id)
-            && let (Some(runner), Some(folder)) = (
-                session.get("runner").and_then(Value::as_str).and_then(|r| runners::get(r).ok()),
-                current.folder.as_deref(),
-            )
-            && let Some(ids) = runner.session_records(std::path::Path::new(folder))
-            && ids.len() == 1
-        {
-            session.insert("session_id".into(), json!(ids[0]));
-        }
+        remember_conversation(&mut session, current.folder.as_deref());
         let mut attempts = 0;
         let mut error = None;
         for attempt in 1..=CLOSE_ATTEMPTS {

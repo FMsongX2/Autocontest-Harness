@@ -13,7 +13,8 @@ use crate::error::{Error, Result};
 use crate::registry::LEVELS;
 use crate::{paths, runners, schedule, workspaces};
 
-const MERGED_KEYS: &[&str] = &["model_by_level", "runner_args", "persona", "schedule", "agent_models", "delegation"];
+const MERGED_KEYS: &[&str] =
+    &["model_by_level", "runner_args", "persona", "schedule", "agent_models", "delegation", "cleanup"];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +64,17 @@ impl Delegation {
     }
 }
 
+/// How `ach clean` and the cleanup sweep leave a finished contest (`docs/CONTRACT.md`, harness clean).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cleanup {
+    /// Upload untracked submission files to the contest repository's GitHub release instead of
+    /// copying them to `data/archive/<id>/`. `.private/` and personalized copies stay local.
+    pub remote_assets: bool,
+    /// Delete the folder instead of moving it to the Trash.
+    pub purge: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -99,6 +111,7 @@ pub struct Config {
     /// `provider/model:effort` or `@role`). `ach install` applies it; `null` removes a choice
     /// the harness applied before, so the agent's own default role applies again.
     pub agent_models: BTreeMap<String, Option<String>>,
+    pub cleanup: Cleanup,
 }
 
 pub fn defaults() -> Value {
@@ -128,7 +141,8 @@ pub fn defaults() -> Value {
             "enabled": false, "granted_at": "", "note": "", "contest_ids": [],
             "allow_personalization": false, "video_score_exempt": false, "concept_selection": false
         },
-        "agent_models": {}
+        "agent_models": {},
+        "cleanup": {"remote_assets": false, "purge": false}
     })
 }
 

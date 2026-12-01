@@ -35,6 +35,7 @@
 | 통과한 공모전 자동 실행 | `auto_launch` | `false` | 게이트 판정을 몇 회차 확인한 뒤 `true` |
 | 동시 실행 상한 | `max_running` | `6` | 메모리가 작으면 줄인다 |
 | 앱 몫으로 남길 메모리(GB) | `ram_reserve_gb` | `8` | |
+| 끝난 공모전 정리 방식 | `cleanup.remote_assets`, `cleanup.purge` | 둘 다 `false`(git이 추적하지 않는 제출본은 `data/archive/<id>/`에 복사, 폴더는 휴지통으로) | 제출본을 공모전 저장소의 GitHub 릴리스 `ach-submission`에 두고 싶으면 `cleanup.remote_assets`를 `true`(로그인한 `gh` 필요), 휴지통을 거치지 않고 지우려면 `cleanup.purge`를 `true` |
 | 모델 | 5단계 | 러너 기본값 | |
 | 메인 세션 페르소나(선택) | `persona.enabled` 등 | `false` | 메인 세션 말투를 정하고 싶을 때. 공모전 결과물에는 절대 들어가지 않는다 |
 

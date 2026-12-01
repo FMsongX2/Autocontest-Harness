@@ -1,4 +1,4 @@
-//! Cleanup after a confirmed submission against a stub `orca` and local bare remotes: the scheduled
+//! Cleanup after a confirmed submission against stub `orca` and `gh` commands and local bare remotes: the scheduled
 //! sweep (`ach tick`) cleans what is provably finished, closes only shells proven untouched,
 //! keeps every receipt, hash and record, never touches a shell with work in it or an unresolved
 //! submission, closes only the session of a contest with a follow-up, and after a restart finishes
@@ -68,6 +68,41 @@ else:
     ok({})
 "#;
 
+/// `gh` stub: a release is the folder `gh-state/<owner>__<name>/<tag>/` next to it and an asset a
+/// file in it. `release upload` fails while `gh-fail` exists; while `gh-corrupt` exists the API
+/// reports a digest that matches no file. Every call is logged to `gh.log`.
+const GH: &str = r#"#!/usr/bin/env python3
+import hashlib, json, os, shutil, sys
+here = os.path.dirname(os.path.abspath(__file__))
+args = sys.argv[1:]
+with open(os.path.join(here, 'gh.log'), 'a') as log:
+    log.write(' '.join(args) + '\n')
+def arg(name):
+    return args[args.index(name) + 1] if name in args else ''
+def release(repo, tag):
+    return os.path.join(here, 'gh-state', repo.replace('/', '__'), tag)
+cmd = args[:2]
+if cmd == ['release', 'view']:
+    sys.exit(0 if os.path.isdir(release(arg('-R'), args[2])) else 1)
+elif cmd == ['release', 'create']:
+    os.makedirs(release(arg('-R'), args[2]))
+elif cmd == ['release', 'upload']:
+    if os.path.exists(os.path.join(here, 'gh-fail')):
+        sys.stderr.write('upload failed\n')
+        sys.exit(1)
+    for path in args[args.index('--clobber') + 1:]:
+        shutil.copyfile(path, os.path.join(release(arg('-R'), args[2]), os.path.basename(path)))
+elif args[0] == 'api':
+    _, owner, name, _, _, tag = args[1].split('/')
+    target = release(owner + '/' + name, tag)
+    assets = []
+    for asset in sorted(os.listdir(target)):
+        data = open(os.path.join(target, asset), 'rb').read()
+        digest = '0' * 64 if os.path.exists(os.path.join(here, 'gh-corrupt')) else hashlib.sha256(data).hexdigest()
+        assets.append({'name': asset, 'size': len(data), 'digest': 'sha256:' + digest})
+    print(json.dumps({'assets': assets}))
+"#;
+
 struct Stubs {
     dir: PathBuf,
 }
@@ -79,9 +114,10 @@ static STUBS: LazyLock<Stubs> = LazyLock::new(|| {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("home")).unwrap();
     fs::create_dir_all(dir.join("ach-home/data")).unwrap();
-    let orca = dir.join("orca");
-    fs::write(&orca, ORCA).unwrap();
-    fs::set_permissions(&orca, fs::Permissions::from_mode(0o755)).unwrap();
+    for (name, script) in [("orca", ORCA), ("gh", GH)] {
+        fs::write(dir.join(name), script).unwrap();
+        fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
     // SAFETY: runs once, inside the LazyLock, before any test of this binary reads the environment.
     unsafe {
@@ -102,14 +138,18 @@ fn setup() -> (&'static Stubs, MutexGuard<'static, ()>) {
     for file in fs::read_dir(&stubs.dir).unwrap() {
         let path = file.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name.starts_with("closed-") || name.starts_with("removed-") || name == "state.json" {
+        let marker = name.starts_with("closed-") || name.starts_with("removed-") || name.starts_with("gh-");
+        if (marker || name == "state.json") && path.is_file() {
             fs::remove_file(path).unwrap();
+        } else if name == "gh-state" {
+            fs::remove_dir_all(path).unwrap();
         }
     }
     fs::write(stubs.dir.join("orca.log"), "").unwrap();
-    // Each test starts from an empty registry and ledger; the sweep looks at every entry.
+    // Each test starts from an empty registry and ledger and the default configuration; the sweep
+    // looks at every entry.
     let data = harness::paths::data();
-    for file in ["registry.json", "submissions.json"] {
+    for file in ["registry.json", "submissions.json", "config.json"] {
         let _ = fs::remove_file(data.join(file));
     }
     (stubs, guard)
@@ -436,4 +476,167 @@ fn after_a_restart_only_the_close_left_owed_is_finished() {
     assert!(!current(&own.id).extra.contains_key(PENDING_CLOSE));
     let again = clean::sweep(kst_now()).unwrap();
     assert_eq!(again["recovered"], json!([]), "{again}");
+}
+
+/// Point `origin` of `c` at `https://github.com/<slug>.git` while git still reaches the local bare
+/// remote (`insteadOf`), as a contest repository on GitHub looks to the harness.
+fn github_origin(c: &Contest, slug: &str) {
+    let remote = c.folder.parent().unwrap().join("remote.git");
+    let url = format!("https://github.com/{slug}.git");
+    git(&c.folder, &["config", &format!("url.{}.insteadOf", remote.display()), &url]);
+    git(&c.folder, &["remote", "set-url", "origin", &url]);
+}
+
+const VIDEO: &str = "submission/영상 최종.mp4";
+const SIGNED: &str = "submission/signed-form.pdf";
+
+/// `c` as a submitted contest on GitHub whose submission also holds a video and a signed copy that
+/// git ignores; the signed copy is recorded as a personalized copy of the committed form.
+fn with_untracked_submission_files(c: &Contest, slug: &str) {
+    fs::write(c.folder.join(".gitignore"), ".private/\nsubmission/*.mp4\nsubmission/signed-*\n").unwrap();
+    git(&c.folder, &["commit", "-q", "-m", "Ignore large and signed files", ".gitignore"]);
+    git(&c.folder, &["push", "-q"]);
+    github_origin(c, slug);
+    fs::write(c.folder.join(VIDEO), "video bytes").unwrap();
+    fs::write(c.folder.join(SIGNED), "signed").unwrap();
+    stored(c, "submitted", 45, false);
+    registry::write(|reg| {
+        let entry = reg.get_mut(&c.id)?;
+        entry.submissions[0]["files"] = json!(["submission/final.pdf", VIDEO, SIGNED]);
+        entry.extra.insert(
+            "submission_readiness".into(),
+            json!({"seq": 2, "followup_required": false,
+                "artifacts": [{"path": SIGNED, "sha256": "x", "source": "submission/final.pdf"}]}),
+        );
+        Ok(())
+    })
+    .unwrap();
+    let config = json!({"cleanup": {"remote_assets": true, "purge": true}});
+    fs::write(harness::paths::data().join("config.json"), config.to_string()).unwrap();
+}
+
+#[test]
+fn untracked_submission_files_go_to_the_release_and_the_folder_is_deleted() {
+    let (stubs, _serial) = setup();
+    let c = contest("remote");
+    with_untracked_submission_files(&c, "acme/demo-remote");
+    orca_state(stubs, &[&c], &[]);
+    let video_sha = sha256_file(&c.folder.join(VIDEO)).unwrap();
+
+    let result = clean::sweep(kst_now()).unwrap();
+    assert_eq!(ids(&result, "cleaned"), vec![c.id.clone()], "{result}");
+    let url = "https://github.com/acme/demo-remote/releases/tag/ach-submission";
+    assert_eq!(result["cleaned"][0]["release"], url, "{result}");
+    assert!(result["cleaned"][0]["trash"].is_null(), "deleted, not trashed: {result}");
+    assert!(!c.folder.exists());
+
+    // The release holds the video under an ASCII name, and the manifest names its path.
+    let release = stubs.dir.join("gh-state/acme__demo-remote/ach-submission");
+    let asset = format!("01-{}.mp4", &video_sha[..12]);
+    assert_eq!(sha256_file(&release.join(&asset)).unwrap(), video_sha);
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(release.join("MANIFEST.json")).unwrap()).unwrap();
+    assert_eq!(manifest["files"], json!([{"path": VIDEO, "asset": asset, "bytes": 11, "sha256": video_sha}]));
+    assert_eq!(fs::read_dir(&release).unwrap().count(), 2, "the signed copy and the receipt never leave this machine");
+
+    // What may not leave the machine is in the local archive; the uploaded video is not.
+    let archive = harness::paths::data().join("archive").join(&c.id);
+    assert!(archive.join(SIGNED).is_file() && !archive.join(VIDEO).exists());
+    assert!(archive.join(format!(".private/submissions/a1/{}.png", c.receipt_sha)).is_file());
+    let after = current(&c.id);
+    assert_eq!(after.extra["release"]["url"], url);
+    assert_eq!(after.extra["release"]["files"][0]["path"], VIDEO);
+    let item = ledger::load_at(&ledger::path()).unwrap().get(&c.id).cloned().unwrap();
+    assert_eq!(item.extra["release"]["repo"], "acme/demo-remote");
+}
+
+#[test]
+fn a_file_the_release_cannot_prove_keeps_the_folder() {
+    let (stubs, _serial) = setup();
+    for (tag, marker, said) in [("unverified", "gh-corrupt", "SHA-256"), ("upload-failed", "gh-fail", "upload failed")]
+    {
+        let c = contest(tag);
+        with_untracked_submission_files(&c, &format!("acme/{tag}"));
+        orca_state(stubs, &[&c], &[]);
+        fs::write(stubs.dir.join(marker), "").unwrap();
+
+        let result = clean::sweep(kst_now()).unwrap();
+        fs::remove_file(stubs.dir.join(marker)).unwrap();
+        assert!(ids(&result, "cleaned").is_empty(), "{result}");
+        let problems = result["refused"][0]["problems"].to_string();
+        assert!(problems.contains("원격에 보관하지 못해") && problems.contains(said), "{problems}");
+        assert!(c.folder.join(VIDEO).is_file());
+        let after = current(&c.id);
+        assert!(!after.extra.contains_key("folder_removed_at") && !after.extra.contains_key("release"));
+        assert!(ledger::load_at(&ledger::path()).unwrap().get(&c.id).unwrap().extra.get("release").is_none());
+        registry::write(|reg| {
+            reg.contests.clear();
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn an_abandoned_contest_left_alone_is_cleaned_once_pushed_and_kept_while_it_is_not() {
+    let (stubs, _serial) = setup();
+    let pushed = contest("skipped-pushed");
+    let ahead = contest("skipped-ahead");
+    fs::write(ahead.folder.join("notes.md"), "draft").unwrap();
+    git(&ahead.folder, &["add", "notes.md"]);
+    git(&ahead.folder, &["commit", "-q", "-m", "Draft"]);
+    for c in [&pushed, &ahead] {
+        // Given up before any submission: no ledger record, and a follow-up flag that no longer matters.
+        stored(c, "skipped", 45, true);
+        registry::write(|reg| {
+            let entry = reg.get_mut(&c.id)?;
+            entry.submissions.clear();
+            entry.extra.remove("submission_txn");
+            Ok(())
+        })
+        .unwrap();
+    }
+    fs::remove_file(ledger::path()).unwrap();
+    orca_state(stubs, &[&pushed, &ahead], &[]);
+
+    // Committed to minutes ago: someone may still be working there by hand, so the folders stay.
+    let soon = clean::sweep(kst_now()).unwrap();
+    assert!(ids(&soon, "cleaned").is_empty() && pushed.folder.is_dir(), "{soon}");
+    assert!(soon["refused"].as_array().unwrap().iter().all(|r| r["step"] != "clean"), "{soon}");
+
+    let result = clean::sweep(kst_now() + Duration::days(clean::ABANDONED_IDLE_DAYS + 1)).unwrap();
+    assert_eq!(ids(&result, "cleaned"), vec![pushed.id.clone()], "{result}");
+    assert!(!pushed.folder.exists() && current(&pushed.id).extra.contains_key("folder_removed_at"));
+    let refused = result["refused"].as_array().unwrap();
+    let kept = refused.iter().find(|r| r["id"] == ahead.id.as_str()).unwrap();
+    assert!(kept["problems"].to_string().contains("push 안 된 커밋이 1개"), "{kept}");
+    assert!(ahead.folder.join("notes.md").is_file());
+}
+
+#[test]
+fn a_session_that_finishes_its_own_contest_closes_itself_and_stays_resumable() {
+    let (stubs, _serial) = setup();
+    let c = contest("self");
+    stored(&c, "followup_pending", 0, true);
+    orca_state(stubs, &[&c], &[]);
+
+    let closed = clean::close_own(&harness::paths::registry(), &c.id).unwrap();
+    assert!(closed.is_some());
+    let log = orca_log(stubs);
+    assert!(log.contains(&format!("worktree rm --worktree id:{}", c.workspace)), "{log}");
+    assert!(
+        !log.contains(&format!("terminal close --terminal {}-agent", c.id)),
+        "its own terminal goes with the workspace"
+    );
+    let after = current(&c.id);
+    let session = after.session.as_ref().unwrap();
+    assert!(session["handle"].is_null() && session["workspace_id"].is_null());
+    assert_eq!(session["runner"], "omp", "the runner stays for ach resume");
+    assert!(!after.extra.contains_key(PENDING_CLOSE) && c.folder.is_dir());
+    assert_eq!(clean::close_own(&harness::paths::registry(), &c.id).unwrap(), None, "nothing left to close");
+
+    // A contest that is still in progress is never closed this way.
+    let running = contest("self-running");
+    stored(&running, "running", 0, true);
+    assert_eq!(clean::close_own(&harness::paths::registry(), &running.id).unwrap(), None);
+    assert!(current(&running.id).session.unwrap()["handle"].is_string());
 }

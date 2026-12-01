@@ -3,6 +3,7 @@
 
 pub mod amend;
 pub mod approval;
+pub mod assets;
 pub mod board;
 pub mod budget;
 pub mod clean;
