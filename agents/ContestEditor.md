@@ -111,7 +111,7 @@ output:
 3. 점검과 다듬기. 문장을 다시 쓰는 일은 Gemini(Antigravity CLI `agy`)가 하고, 이 에이전트는 지시를 쓰고 결과를 검수한다.
    1. 원본 보존: 대상 파일을 `.private/editor/before/`에 복사한다(`cp`).
    2. 지시 파일: `.private/editor/agy-<n>.md`(`write`)에 1단계 기준 정리, 공고 어조, 분량 한도, 고칠 파일 경로(제자리 수정), 아래 점검 항목, `<rules>`의 보존 규칙을 적는다. 결과물·공고의 글을 지시 파일에 옮겨 적지 않고 경로로만 가리킨다.
-   3. 실행: `"$(dirname "$(command -v ach)")/../scripts/agy-polish.sh" --dir '<공모전 폴더>' --instructions '.private/editor/agy-<n>.md' --files '<대상 파일>'...`. 모델은 기본값(`gemini-4-hydrogen-high`)을 쓴다. 출력 JSON의 `ok`가 `false`이거나 `agy`가 없으면 다른 모델로 대신 고치지 않고 `gaps`에 실패 내용(`log` 경로 포함)을 적고 끝낸다.
+   3. 실행: `"$(dirname "$(command -v ach)")/../scripts/agy-polish.sh" --dir '<공모전 폴더>' --instructions '.private/editor/agy-<n>.md' --files '<대상 파일>'...`. 모델은 기본값(`gemini-4-neon-high`)을 쓴다. 출력 JSON의 `ok`가 `false`이거나 `agy`가 없으면 다른 모델로 대신 고치지 않고 `gaps`에 실패 내용(`log` 경로 포함)을 적고 끝낸다.
    4. 검수: `diff '.private/editor/before/<파일>' '<파일>'`로 바뀐 곳을 모두 읽는다. `<rules>`를 어긴 고침(내용·수치·주장·인용·출처·고유명사·표시·캡션·서식 변경, 새 주장)은 `edit`으로 원문대로 되돌리고, 아래 점검 항목 중 빠진 곳은 직접 고친다. 되돌린 곳도 `edits`에 `category: reverted`로 적는다.
 
    점검 항목(지시 파일에 그대로 쓰고, 검수 때 다시 확인한다):

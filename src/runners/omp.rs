@@ -6,19 +6,16 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::{Runner, Spec, run_cli};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::paths;
 
 pub struct Omp;
 
-/// `omp --cwd <cwd> [-p] [--config <preset>] [--model M] [--append-system-prompt F] <runner_args>`.
+/// `omp --cwd <cwd> [-p] [--model M] [--append-system-prompt F] <runner_args>`.
 fn base(spec: &Spec, print: bool) -> Vec<String> {
     let mut argv = vec!["omp".to_string(), "--cwd".into(), spec.cwd.display().to_string()];
     if print {
         argv.push("-p".into());
-    }
-    if let Some(preset) = &spec.preset_file {
-        argv.extend(["--config".into(), preset.display().to_string()]);
     }
     if let Some(model) = &spec.model {
         argv.extend(["--model".into(), model.clone()]);
@@ -58,27 +55,6 @@ pub fn session_ids_in(sessions: &Path, cwd: &Path) -> Vec<String> {
     // File names start with the creation time, so name order is age order.
     found.sort_by(|a, b| b.1.cmp(&a.1));
     found.into_iter().map(|(id, _)| id).collect()
-}
-
-/// `modelRoles.default` of a preset overlay written by [`preset_overlay`].
-fn preset_default_model(path: &Path) -> Option<String> {
-    let overlay: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    overlay["modelRoles"]["default"].as_str().filter(|m| !m.is_empty()).map(str::to_string)
-}
-
-/// `config_yml`'s `modelPresets.<name>` as a `--config` overlay for one run, written to `target`.
-pub fn preset_overlay(name: &str, config_yml: &Path, target: &Path) -> Result<PathBuf> {
-    let text = std::fs::read_to_string(config_yml).map_err(|e| Error(format!("{}: {e}", config_yml.display())))?;
-    let config: Value = serde_saphyr::from_str(&text).map_err(|e| Error(format!("{}: {e}", config_yml.display())))?;
-    let preset = config.get("modelPresets").and_then(|p| p.get(name)).filter(|p| !p.is_null());
-    let Some(preset) = preset else { crate::bail!("omp 프리셋이 없다: {name}") };
-    let mut overlay = json!({"modelRoles": preset.get("modelRoles").cloned().unwrap_or_else(|| json!({}))});
-    if let Some(level) = preset.get("defaultThinkingLevel").filter(|v| !v.is_null() && v.as_str() != Some("")) {
-        overlay["defaultThinkingLevel"] = level.clone();
-    }
-    // JSON is valid YAML, and omp reads the overlay as YAML.
-    std::fs::write(target, serde_json::to_string_pretty(&overlay)? + "\n")?;
-    Ok(target.to_path_buf())
 }
 
 /// Whether `link` is a symlink whose target lies inside `root` (the old per-file install).
@@ -133,15 +109,6 @@ impl Runner for Omp {
         true
     }
 
-    /// omp `modelPresets` (model-role sets in `~/.omp/agent/config.yml`).
-    fn presets(&self) -> bool {
-        true
-    }
-
-    fn preset_file(&self, name: &str, dir: &Path) -> Result<PathBuf> {
-        preset_overlay(name, &paths::omp_agent_dir().join("config.yml"), &dir.join("omp-preset.yml"))
-    }
-
     fn orca_agent(&self) -> Option<&'static str> {
         Some("omp")
     }
@@ -165,13 +132,6 @@ impl Runner for Omp {
             crate::bail!("세션 id가 UUID가 아니다: {session_id}");
         }
         let mut argv = base(spec, !interactive);
-        // A restored session keeps the model it last used; the preset overlay alone does not move
-        // it, so the preset's default role is named explicitly.
-        if spec.model.is_none()
-            && let Some(model) = spec.preset_file.as_deref().and_then(preset_default_model)
-        {
-            argv.extend(["--model".into(), model]);
-        }
         argv.extend(["--restore".into(), session_id.to_string()]);
         Ok(argv)
     }

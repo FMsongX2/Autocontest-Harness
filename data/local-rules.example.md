@@ -25,6 +25,6 @@
 - 논문: [연구 도구, 집필 도구, 이전 논문 선례 폴더, 이전 지적 사항 파일]
 - 연구형·모델 대회: [선례 폴더]
 
-## 모델 프리셋
+## 모델 선택
 
-- omp `preset_by_level`에 쓸 프리셋 이름과 그 정의 위치(`~/.omp/agent/config.yml`의 `modelPresets`). 실제 값은 `data/config.json`에 둔다.
+- 레벨별(`model_by_level`)·에이전트별(`agent_models`)로 쓸 모델과 고르는 기준. 실제 값은 `data/config.json`에 둔다.

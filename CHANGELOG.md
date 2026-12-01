@@ -4,6 +4,20 @@
 
 All notable changes. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version may change the CLI or file formats, and the entry says how.
 
+## Unreleased
+
+### Added
+- New skill `skills/suno-download`: runs the vendored [radialmonster/suno-downloader](https://github.com/radialmonster/suno-downloader) console script (commit `fee4751`, MIT) in a signed-in suno.com tab of Orca's built-in browser and moves the newest `--limit N` clips (MP3, optional WAV, song info `.txt`, cover, existing stems) into a contest folder, reporting each file's SHA-256. Only the workspace feed is read by default, so liked songs by other creators are left out. The creative-media playbook points music made with Suno at it.
+
+### Changed
+- The `claude` adapter links every folder under `skills/` that has a `SKILL.md` into `~/.claude/skills/` (new `runners::skill_names`), and `installed()` checks each link. omp already loads all of `skills/` through `omp plugin link`.
+- `scripts/agy-polish.sh` defaults to `gemini-4-neon-high` instead of `gemini-4-hydrogen-high`, so ContestEditor and the humanize-korean step polish on Neon. Pass `--model` to use another model.
+- omp model presets are removed: the config key `preset_by_level`, `--preset` on `ach launch`/`restart`/`resume`, `ach controller preset`, the per-run `.harness/omp-preset.yml` overlay, and the queue controller's `preset.json` and `preset`/`preset_non_video` keys in `queue.json`. Contest sessions take `model_by_level`, or omp's global `modelRoles` when a level has none, and the queue controller runs plain `ach launch <id>`. The config loader refuses `preset_by_level` as an unknown key.
+
+### Migrating
+- Run `ach install` again to link the new skill.
+- Remove `preset_by_level` from `data/config.json` (`ach config unset preset_by_level`), delete `data/queue-master/preset.json` and the `preset`/`preset_non_video` keys of `queue.json`, and set a model per level with `ach config set model_by_level.<level> <model>` if you need one. Leftover `.harness/omp-preset.yml` files in contest folders are no longer read and can be deleted.
+
 ## 0.9.10 - 2026-12-01
 
 ### Added

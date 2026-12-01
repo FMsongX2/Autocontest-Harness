@@ -229,7 +229,7 @@ class PreflightAndLockTests(Home):
         return run
 
     def test_protocol_mismatch_fails_before_any_side_effect(self):
-        for mode in (['approve', '--once'], ['queue', '--once'], ['preset', 'X', '--all'],
+        for mode in (['approve', '--once'], ['queue', '--once'],
                      ['briefs', 'refresh', '--file', 'brief.md']):
             seen = []
             ach = common.Ach(home=self.home, binary='ach-fixture', runner=self.runner(1, seen))
@@ -405,7 +405,6 @@ class QueueTests(Home):
         (self.folder / '.private').mkdir(parents=True)
         (self.folder / '.private/controller-brief.md').write_text('brief\n', encoding='utf-8')
         self.write_queue(['c1'])
-        (self.state / 'preset.json').write_text(json.dumps({'non_video': 'PresetA'}), encoding='utf-8')
         self.frozen = False
         self.entries = [{'id': 'c1', 'state': 'routed', 'level': 2, 'folder': str(self.folder),
                          'deadline': (NOW + timedelta(days=30)).isoformat()},
@@ -413,14 +412,14 @@ class QueueTests(Home):
                          'deadline': (NOW + timedelta(days=10)).isoformat()}]
 
     def write_queue(self, contests):
-        (self.state / 'queue.json').write_text(json.dumps({'window': 3, 'preset': 'PresetV', 'contests': contests}),
+        (self.state / 'queue.json').write_text(json.dumps({'window': 3, 'contests': contests}),
                                                encoding='utf-8')
 
     def ach(self):
         return FakeAch(self.home, {
             'config': lambda args: self.frozen, 'list': lambda args: self.entries,
             'capacity': {'running': 0, 'slots': 2, 'slots_by_level': {'2': 2}, 'ram': {'pressure': 'ok'}},
-            'launch': lambda args: {'handle': None, 'preset': args[args.index('--preset') + 1]},
+            'launch': lambda args: {'handle': None},
         })
 
     def controller(self, ach):
@@ -444,17 +443,16 @@ class QueueTests(Home):
         self.assertEqual(self.launched(ach), ['c1'])
         self.assertIn('alert_resolved', [e['event'] for e in events(self.state / 'events.jsonl')])
 
-    def test_queue_and_presets_are_reloaded_every_cycle(self):
+    def test_queue_is_reloaded_every_cycle(self):
         ach = self.ach()
         controller = self.controller(ach)
         self.entries[0]['state'] = 'running'
         controller.cycle()
         self.assertEqual(self.launched(ach), [])
         self.write_queue(['c1', 'c2'])
-        (self.state / 'preset.json').write_text(json.dumps({'non_video': 'PresetB'}), encoding='utf-8')
         controller.cycle()
         launch = next(call for call in ach.calls if call[0] == 'launch')
-        self.assertEqual(launch, ['launch', 'c2', '--preset', 'PresetB'])
+        self.assertEqual(launch, ['launch', 'c2'])
 
     def test_no_hidden_recovery_of_existing_work(self):
         for state in ('running', 'hold', 'plan_review', 'awaiting_approval'):
@@ -488,14 +486,6 @@ class QueueTests(Home):
         controller.cycle()
         self.assertEqual(self.launched(ach), [])
         self.assertEqual(self.files(), before)
-
-    def test_auto_preset_needs_private_mapping(self):
-        (self.state / 'preset.json').write_text(json.dumps({'non_video': 'auto'}), encoding='utf-8')
-        ach = self.ach()
-        self.controller(ach).cycle()
-        self.assertEqual(self.launched(ach), [])
-        codes = [e['code'] for e in events(self.state / 'events.jsonl') if e['event'] == 'alert']
-        self.assertEqual(codes, ['contest_error'])
 
     def test_a_failed_archive_note_after_a_launch_neither_fails_nor_repeats_the_launch(self):
         ach = self.ach()

@@ -4,6 +4,18 @@
 
 주요 변경 기록이다. 버전은 [Semantic Versioning](https://semver.org/)을 따른다. 1.0 전에는 마이너 버전이 CLI나 파일 형식을 바꿀 수 있고, 그때는 항목에 무엇을 어떻게 옮기는지 적는다.
 
+## 미출시
+
+- **더함**:
+  - 새 스킬 `skills/suno-download`. 저장소에 넣은 [radialmonster/suno-downloader](https://github.com/radialmonster/suno-downloader) 콘솔 스크립트(커밋 `fee4751`, MIT)를 Orca 내장 브라우저의 로그인된 suno.com 탭에서 돌려, 최신 `--limit N`개 클립(MP3, 선택으로 WAV·곡 정보 `.txt`·커버·이미 만든 스템)을 공모전 폴더로 옮기고 파일마다 SHA-256을 보고한다. 기본으로 작업 공간 피드만 읽어 다른 제작자의 '좋아요' 곡은 섞이지 않는다. 창작물 플레이북이 Suno로 만든 곡을 이 스킬로 받게 한다.
+- **바뀜**:
+  - `claude` 어댑터가 `skills/` 아래 `SKILL.md`가 있는 폴더를 모두 `~/.claude/skills/`에 링크하고(새 `runners::skill_names`), `installed()`가 링크마다 확인한다. omp는 이미 `omp plugin link`로 `skills/` 전체를 읽는다.
+  - `scripts/agy-polish.sh`의 기본 모델을 `gemini-4-hydrogen-high`에서 `gemini-4-neon-high`로 바꿔, ContestEditor와 한글 윤문 단계가 Neon으로 다듬는다. 다른 모델은 `--model`로 고른다.
+  - omp 모델 프리셋을 없앴다. 설정 키 `preset_by_level`, `ach launch`·`restart`·`resume`의 `--preset`, `ach controller preset`, 실행마다 만들던 `.harness/omp-preset.yml` 덮개, 대기열 컨트롤러의 `preset.json`과 `queue.json`의 `preset`·`preset_non_video` 키가 빠졌다. 공모전 세션은 `model_by_level`을 쓰고, 레벨 값이 없으면 omp 전역 `modelRoles`를 쓴다. 대기열 컨트롤러는 `ach launch <id>`만 부른다. 설정 로더는 `preset_by_level`을 모르는 키로 거절한다.
+- **옮기는 법**:
+  - 새 스킬을 링크하려면 `ach install`을 다시 돌린다.
+  - `data/config.json`에서 `preset_by_level`을 지우고(`ach config unset preset_by_level`), `data/queue-master/preset.json`과 `queue.json`의 `preset`·`preset_non_video` 키를 지운다. 레벨별 모델이 필요하면 `ach config set model_by_level.<레벨> <모델>`로 정한다. 공모전 폴더에 남은 `.harness/omp-preset.yml`은 더 읽지 않으니 지워도 된다.
+
 ## 0.9.10 - 2026-12-01
 
 - **추가**:

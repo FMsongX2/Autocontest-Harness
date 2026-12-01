@@ -215,7 +215,6 @@ pub fn autorun(config: &Config) -> Result<Value> {
         first_message: "첨부한 정기 실행 지시를 읽고 그대로 수행해.".to_string(),
         system_append: None,
         model: None,
-        preset_file: None,
         extra_args: config.runner_args(runner.name()),
     };
     // `ach` is not on the user's PATH; the session gets it like every session the harness starts.

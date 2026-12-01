@@ -89,69 +89,35 @@ pub fn render_prompt(entry: &Entry, runner: &dyn Runner) -> Result<String> {
     Ok(prompt)
 }
 
-/// The preset for this launch: `--preset`, else `preset_by_level` for runners with presets.
-/// `--preset` on a runner without presets is an error; `preset_by_level` is then ignored.
-pub fn pick_preset(runner: &dyn Runner, config: &Config, level: u8, preset: Option<&str>) -> Result<Option<String>> {
-    if !runner.presets() {
-        if let Some(p) = preset {
-            crate::bail!("러너 {}는 프리셋을 지원하지 않는다(--preset {p}). model_by_level을 쓴다", runner.name());
-        }
-        return Ok(None);
-    }
-    Ok(match preset {
-        Some(p) => Some(p.to_string()),
-        None => config.preset_by_level.get(&level).cloned().flatten(),
-    }
-    .filter(|p| !p.is_empty()))
-}
-
 pub(crate) fn session_field<'a>(entry: &'a Entry, key: &str) -> Option<&'a str> {
     entry.session.as_ref()?.get(key)?.as_str()
 }
 
-/// The command-line inputs of a contest session in `folder`: the preset file (written to
-/// `.harness/` unless `dry_run`), the level's model when there is no preset, and `runner_args`.
-/// Contest sessions never get the persona: their code, reports and commits must not carry it.
-/// `prompt` is left empty; a caller that holds the instructions in memory sets it.
+/// The command-line inputs of a contest session in `folder`: the level's model (`model_by_level`)
+/// and `runner_args`. Contest sessions never get the persona: their code, reports and commits must
+/// not carry it. `prompt` is left empty; a caller that holds the instructions in memory sets it.
 pub(crate) fn contest_spec(
     runner: &dyn Runner,
     config: &Config,
     level: u8,
     folder: &Path,
-    preset: Option<&str>,
     first_message: &str,
-    dry_run: bool,
-) -> Result<Spec> {
-    let meta = folder.join(".harness");
-    let preset_file = match preset {
-        None => None,
-        Some(name) if dry_run => Some(dry_preset_path(runner, name, &meta)?),
-        Some(name) => {
-            std::fs::create_dir_all(&meta)?;
-            Some(runner.preset_file(name, &meta)?)
-        }
-    };
-    Ok(Spec {
+) -> Spec {
+    Spec {
         cwd: folder.to_path_buf(),
-        prompt_file: meta.join("launch-prompt.md"),
+        prompt_file: folder.join(".harness").join("launch-prompt.md"),
         prompt: None,
         first_message: first_message.to_string(),
         system_append: None,
-        // A preset already picks the models.
-        model: if preset_file.is_some() {
-            None
-        } else {
-            config.model_by_level.get(&level).filter(|m| !m.is_empty()).cloned()
-        },
-        preset_file,
+        model: config.model_by_level.get(&level).filter(|m| !m.is_empty()).cloned(),
         extra_args: config.runner_args(runner.name()),
-    })
+    }
 }
 
 /// Start the contest session. With `dry_run` nothing is written to the contest or the registry and nothing is started: the prompt is rendered in
 /// memory and returned as `prompt_text`, `prompt` is the path a real launch writes, and a missing
 /// runner or workspace binary is reported in `warnings` instead of failing.
-pub fn launch(entry: &mut Entry, config: &Config, preset: Option<&str>, dry_run: bool) -> Result<Value> {
+pub fn launch(entry: &mut Entry, config: &Config, dry_run: bool) -> Result<Value> {
     if entry.state != "routed" {
         crate::bail!("{}: routed 상태만 실행한다(지금 {})", entry.id, entry.state);
     }
@@ -183,8 +149,7 @@ pub fn launch(entry: &mut Entry, config: &Config, preset: Option<&str>, dry_run:
     let meta = folder.join(".harness");
     let prompt_path = meta.join("launch-prompt.md");
     let prompt_text = render_prompt(entry, runner)?;
-    let preset = pick_preset(runner, config, level, preset)?;
-    let mut spec = contest_spec(runner, config, level, &folder, preset.as_deref(), FIRST_MESSAGE, dry_run)?;
+    let mut spec = contest_spec(runner, config, level, &folder, FIRST_MESSAGE);
     // A dry run writes no prompt file, so adapters that pass the text inline read it from here.
     spec.prompt = Some(prompt_text.clone());
     if !dry_run {
@@ -204,7 +169,6 @@ pub fn launch(entry: &mut Entry, config: &Config, preset: Option<&str>, dry_run:
     let mut result = json!({
         "command": shell_command(&folder, &argv),
         "prompt": prompt_path.display().to_string(),
-        "preset": preset,
         "runner": runner.name(),
         "workspace": workspace.name(),
         "workspace_id": existing_id,
@@ -225,7 +189,6 @@ pub fn launch(entry: &mut Entry, config: &Config, preset: Option<&str>, dry_run:
         "workspace": workspace.name(),
         "workspace_id": workspace_id,
         "runner": runner.name(),
-        "preset": preset,
         "handle": null,
     }));
     let opened = workspace.open(&Open { cwd: folder, title: &entry.id, argv, workspace_id: workspace_id.as_deref() });
@@ -238,12 +201,11 @@ pub fn launch(entry: &mut Entry, config: &Config, preset: Option<&str>, dry_run:
         "workspace": workspace.name(),
         "workspace_id": workspace_id,
         "runner": runner.name(),
-        "preset": preset,
         "handle": handle,
     }));
     result["workspace_id"] = json!(workspace_id);
     result["handle"] = json!(handle);
-    let note = json!({"runner": runner.name(), "workspace": workspace.name(), "preset": preset, "handle": handle});
+    let note = json!({"runner": runner.name(), "workspace": workspace.name(), "handle": handle});
     transition(entry, "running", "ach launch", &note.to_string())?;
     Ok(result)
 }
@@ -264,17 +226,6 @@ pub fn session_env(id: Option<&str>, argv: Vec<String>) -> Vec<String> {
     wrapped.push(format!("PATH={}", paths::session_path()));
     wrapped.extend(argv);
     wrapped
-}
-
-/// The path a real launch would give the preset file, found by writing it to a scratch directory
-/// (so an unknown preset still fails the dry run) and removing that again.
-pub(crate) fn dry_preset_path(runner: &dyn Runner, name: &str, meta: &Path) -> Result<PathBuf> {
-    let scratch = std::env::temp_dir().join(format!("harness-dry-run-{}", std::process::id()));
-    std::fs::create_dir_all(&scratch)?;
-    let written = runner.preset_file(name, &scratch);
-    let _ = std::fs::remove_dir_all(&scratch);
-    let written = written?;
-    Ok(written.file_name().map_or_else(|| written.clone(), |file| meta.join(file)))
 }
 
 /// The tail of a running contest session.
@@ -348,7 +299,6 @@ pub fn chat(config: &Config, runner: Option<&str>, workspace: Option<&str>) -> R
         first_message: "첨부한 지시대로 메인 인터페이스를 시작해.".to_string(),
         system_append: Some(main_system_prompt(config)?),
         model: config.main_model.clone(),
-        preset_file: None,
         extra_args: config.runner_args(runner.name()),
     };
     let argv = session_env(None, runner.interactive(&spec)?);

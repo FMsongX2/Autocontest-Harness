@@ -32,13 +32,11 @@ git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치
 | `binary()` | 없음 | `PATH`에서 찾는 실행 파일. 모든 명령줄이 이 이름으로 시작한다 |
 | `available()` | `binary()`가 `PATH`에 있는지 | 실행 파일 말고도 필요한 것이 있을 때만 바꾼다 |
 | `subagents()` | 없음 | task·agent 도구로 하네스 에이전트(`agents/*.md`)를 서브에이전트로 돌릴 수 있으면 `true`. `false`면 `ach launch`가 그 단계를 세션이 차례로 직접 하라고 덧붙인다 |
-| `presets()` | `false` | 이름 붙은 모델 프리셋(`preset_by_level`, `ach launch --preset`)이 있으면 `true` |
-| `preset_file(name, dir)` | 오류 | 프리셋 `name`의 이번 실행용 파일을 `dir`(공모전 `.harness/`)에 `<러너>-preset.<확장자>`로 쓰고 경로를 돌려준다. 명령에는 `Spec::preset_file`로 들어간다 |
 | `orca_agent()` | `None` | Orca가 이 하네스를 띄울 때 쓰는 에이전트 id(`orca automations create --provider`). `schedule.scheduler = "orca"`에 필요하다 |
 | `interactive(spec)` | 없음 | TTY가 있는 세션 명령. 지시문을 먼저 읽고 시작한다 |
 | `oneshot(spec)` | 없음 | TTY 없이 지시문을 한 번 수행하고 끝나는 명령. `headless` 작업 환경과 `ach autorun`이 쓴다 |
 | `session_records(cwd)` | `None` | 작업 디렉터리가 `cwd`인 이 하네스의 저장된 세션 id 목록(`restore`가 받는 값, 최신 순). 어댑터가 목록을 낼 수 없으면 `None`이고, 그때 `ach restart`·`ach resume`은 `--restore <UUID>`를 직접 받아야 한다 |
-| `restore(spec, id, message, interactive)` | 거절 | 저장된 세션 `id`(UUID, `runners::valid_session_id`로 검사)를 `spec.cwd`에서 `spec`의 프리셋·모델·시스템 추가·`runner_args`로 다시 열고 `message`를 다음 턴으로 보내는 명령. TTY 없는 작업 환경이면 `interactive`가 `false`다. 하네스가 복원을 못 하면 거절한다. `ach restart`·`resume`은 새 세션으로 몰래 바꾸지 않는다. omp는 `--restore <id>`, Claude Code는 `--resume <id>` |
+| `restore(spec, id, message, interactive)` | 거절 | 저장된 세션 `id`(UUID, `runners::valid_session_id`로 검사)를 `spec.cwd`에서 `spec`의 모델·시스템 추가·`runner_args`로 다시 열고 `message`를 다음 턴으로 보내는 명령. TTY 없는 작업 환경이면 `interactive`가 `false`다. 하네스가 복원을 못 하면 거절한다. `ach restart`·`resume`은 새 세션으로 몰래 바꾸지 않는다. omp는 `--restore <id>`, Claude Code는 `--resume <id>` |
 | `install(root)` | 없음 | `root` 클론에서 에이전트, 스킬, 하네스에 있으면 확장 패키지를 설치한다. 여러 번 돌려도 결과가 같아야 하고, 한 일마다 한 줄을 돌려준다 |
 | `installed(root)` | `None` | `root` 클론의 에이전트·스킬·확장이 설치되어 있는지. `Some(true)`나 `Some(false)`, 어댑터가 알 수 없으면 `None`을 돌려준다. `ach doctor`가 알린다. omp 어댑터는 `omp plugin list --json`에 `root`를 가리키는 켜진 `contest-harness` 패키지가 있는지 본다 |
 | `apply_agent_models(models)` | `Some`가 하나라도 있으면 거절, 모두 `None`이면 할 일 없음 | 설정 `agent_models`(에이전트 이름 → 이 하네스 모델 문법의 `Some(모델 지정)`, 또는 하네스가 전에 적용한 선택을 지우라는 `None`)를 하네스가 에이전트별 모델을 읽는 곳에 적용한다. `ach install`이 설정 러너에만 부른다. `models`에 적힌 에이전트만 건드리고 다른 설정은 그대로 두며, 한 일마다 한 줄을 돌려준다. 여러 번 돌려도 결과가 같아야 한다. omp 어댑터는 omp 전역 설정 `task.agentModelOverrides`에 이름을 합친다(`omp config get` 뒤 `omp config set`) |
@@ -56,7 +54,6 @@ git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치
 | `first_message` | 지시문을 따르라는 첫 사용자 메시지 | 지시문 본문을 첫 메시지로 넘기면 생략해도 된다 |
 | `system_append` | 페르소나와 메인 역할. 메인 세션(`ach chat`)에만 있다 | 시스템 프롬프트 파일이나 본문(`runners::system_text`)으로. 공모전 세션과 정기 실행에서는 늘 `None`이므로 그때 페르소나 관련 내용이 나타나면 안 된다 |
 | `model` | 그 레벨의 `model_by_level` | 하네스의 모델 플래그로. 플래그가 없으면 pull request에 적는다 |
-| `preset_file` | `preset_file()`이 쓴 파일 | 하네스가 프리셋을 읽는 방식대로 |
 | `extra_args` | 설정 `runner_args.<이름>` | 바꾸지 않고 순서대로 |
 
 <p>표 2. <code>Spec</code> 필드</p>
@@ -68,7 +65,7 @@ git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치
 ### 3. 에이전트·스킬·확장
 
 - `agents/*.md`는 omp task agent 파일이다. YAML 앞머리(`name`, `description`, `tools`, `model`의 모델 역할, 선택 사항인 JSON Type Definition `output` 스키마)와 한국어 본문으로 되어 있다. `runners::agent_docs(root)`가 모두 읽고(`AgentDoc::model`이 기본 모델 지정 목록), `AgentDoc::instructions()`가 출력 스키마를 요구하는 마지막 절을 붙인 본문을 돌려준다. omp 도구 이름은 그 하네스의 이름으로 바꾸고, 없는 도구는 뺀다.
-- 스킬 `skills/contest-harness`는 일반 Agent Skills 폴더다. 하네스가 스킬을 찾는 곳에 링크한다.
+- `skills/` 아래 `SKILL.md`가 있는 폴더(`contest-harness`, `suno-download`)는 각각 일반 Agent Skills 폴더이고, `runners::skill_names(root)`가 목록을 낸다. 하네스가 스킬을 찾는 곳에 하나씩 링크한다.
 - `runners::link`와 `runners::write_file`을 쓴다. 둘 다 여러 번 돌려도 같고, 실제 파일은 덮지 않는다. 이전 설치가 쓴 에이전트 파일 가운데 `agents/`에서 사라진 것은 지운다.
 - 그 하네스용 확장 패키지(`/contest` 같은 명령)는 어댑터와 함께 더한다. 모든 값은 `ach ... --json`에서 얻고, 페르소나를 넣지 않는다.
 
@@ -80,7 +77,6 @@ git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치
   - `runner_args`가 바뀌지 않고 순서대로 들어간다.
   - 시스템 프롬프트 덧붙이기는 `system_append`가 있을 때만 나타난다.
   - 한 번 실행 명령이 대화형 명령과 다르다.
-  - `presets()`가 `false`면 `preset_file()`이 거절한다.
 - `omp_commands`처럼, 값을 다 채운 `Spec`과 빈 `Spec`의 대화형·한 번 실행 명령줄을 그대로 비교하는 테스트를 더한다.
 - `install`이 파일을 쓰면 임시 홈 폴더로 테스트한다. 두 번째 실행은 아무것도 바꾸지 않고, 낡은 에이전트 파일은 지워져야 한다.
 - `apply_agent_models`를 구현하면 합치는 부분을 순수 함수로 두고, [tests/setup.rs](tests/setup.rs)의 `merge_overrides` 테스트처럼 하네스 CLI 없이 시험한다. 이름을 적은 에이전트는 정해지거나 지워지고, 나머지 항목은 그대로여야 한다.

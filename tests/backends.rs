@@ -28,7 +28,7 @@ fn s(items: &[&str]) -> Vec<String> {
     items.iter().map(|x| x.to_string()).collect()
 }
 
-fn spec(dir: &Path, system: bool, model: bool, overlay: bool, extra: &[&str]) -> Spec {
+fn spec(dir: &Path, system: bool, model: bool, extra: &[&str]) -> Spec {
     let prompt = dir.join("launch-prompt.md");
     std::fs::write(&prompt, "# 지시\n본문").unwrap();
     let system_file = dir.join("system.md");
@@ -40,7 +40,6 @@ fn spec(dir: &Path, system: bool, model: bool, overlay: bool, extra: &[&str]) ->
         first_message: "시작해.".into(),
         system_append: system.then_some(system_file),
         model: model.then(|| "opus".to_string()),
-        preset_file: overlay.then(|| dir.join("omp-preset.yml")),
         extra_args: s(extra),
     }
 }
@@ -49,7 +48,7 @@ fn spec(dir: &Path, system: bool, model: bool, overlay: bool, extra: &[&str]) ->
 fn omp_commands() {
     let dir = scratch("omp");
     let d = dir.display().to_string();
-    let full = spec(&dir, true, false, true, &["--thinking", "high"]);
+    let full = spec(&dir, true, true, &["--thinking", "high"]);
     let runner = runners::get("omp").unwrap();
     assert!(runner.subagents());
     assert_eq!(
@@ -58,8 +57,8 @@ fn omp_commands() {
             "omp".into(),
             "--cwd".into(),
             d.clone(),
-            "--config".into(),
-            format!("{d}/omp-preset.yml"),
+            "--model".into(),
+            "opus".into(),
             "--append-system-prompt".into(),
             format!("{d}/system.md"),
             "--thinking".into(),
@@ -68,7 +67,7 @@ fn omp_commands() {
             "시작해.".into(),
         ]
     );
-    let bare = spec(&dir, false, false, false, &[]);
+    let bare = spec(&dir, false, false, &[]);
     assert_eq!(
         runner.oneshot(&bare).unwrap(),
         vec!["omp".into(), "--cwd".into(), d.clone(), "-p".into(), format!("@{d}/launch-prompt.md"), "시작해.".into()]
@@ -82,7 +81,7 @@ fn claude_commands() {
     assert!(runner.subagents());
     assert_eq!(runner.orca_agent(), Some("claude"));
     // The instructions arrive as an `@path` mention; `--` keeps list options from swallowing it.
-    let full = spec(&dir, true, true, false, &["--permission-mode", "auto", "--add-dir", "/x"]);
+    let full = spec(&dir, true, true, &["--permission-mode", "auto", "--add-dir", "/x"]);
     let mention = format!("@{}/launch-prompt.md 시작해.", dir.display());
     let expected = s(&[
         "claude",
@@ -101,15 +100,12 @@ fn claude_commands() {
     let mut print = expected;
     print.insert(1, "-p".into());
     assert_eq!(runner.oneshot(&full).unwrap(), print);
-    let bare = spec(&dir, false, false, false, &[]);
+    let bare = spec(&dir, false, false, &[]);
     assert_eq!(runner.interactive(&bare).unwrap(), s(&["claude", "--", &mention]));
     assert_eq!(runner.oneshot(&bare).unwrap(), s(&["claude", "-p", "--", &mention]));
     // A path the mention cannot carry (whitespace) sends the instructions as text instead.
     let spaced = scratch("claude spaced dir");
-    assert_eq!(
-        runner.oneshot(&spec(&spaced, false, false, false, &[])).unwrap(),
-        s(&["claude", "-p", "--", "# 지시\n본문"])
-    );
+    assert_eq!(runner.oneshot(&spec(&spaced, false, false, &[])).unwrap(), s(&["claude", "-p", "--", "# 지시\n본문"]));
 }
 
 #[test]
@@ -155,12 +151,16 @@ fn claude_install_is_idempotent_and_applies_models_in_a_scratch_home() {
 
     let first = claude::install_at(&root(), &home).unwrap();
     let docs = runners::agent_docs(&root()).unwrap();
-    assert_eq!(first.len(), docs.len() + 1);
+    let skills = runners::skill_names(&root()).unwrap();
+    assert!(skills.contains(&"contest-harness".to_string()) && skills.contains(&"suno-download".to_string()));
+    assert_eq!(first.len(), docs.len() + skills.len());
     assert!(first.iter().all(|l| l.starts_with("wrote") || l.starts_with("linked")), "{first:?}");
-    assert_eq!(
-        std::fs::canonicalize(&skill).unwrap(),
-        std::fs::canonicalize(root().join("skills/contest-harness")).unwrap()
-    );
+    for name in &skills {
+        assert_eq!(
+            std::fs::canonicalize(home.join(".claude/skills").join(name)).unwrap(),
+            std::fs::canonicalize(root().join("skills").join(name)).unwrap()
+        );
+    }
     assert!(dir.join("ContestHQ.md").is_file());
     assert_eq!(claude::installed_at(&root(), &home), Some(true));
     let second = claude::install_at(&root(), &home).unwrap();
@@ -198,7 +198,7 @@ fn claude_install_is_idempotent_and_applies_models_in_a_scratch_home() {
     }
 }
 
-/// A minimal adapter without subagents or presets, shaped like one a contributor would add: it
+/// A minimal adapter without subagents, shaped like one a contributor would add: it
 /// passes the system prompt and the instructions inline. It exercises the branches omp does not.
 struct Plain;
 
@@ -240,7 +240,7 @@ impl Runner for Plain {
 fn check_contract(runner: &dyn Runner) {
     let name = runner.name();
     let dir = scratch(&format!("contract-{name}"));
-    let full = spec(&dir, true, false, false, &["--extra", "v w"]);
+    let full = spec(&dir, true, false, &["--extra", "v w"]);
     let prompt = full.prompt_file.display().to_string();
     let system = full.system_append.clone().unwrap().display().to_string();
     let interactive = runner.interactive(&full).unwrap();
@@ -262,15 +262,12 @@ fn check_contract(runner: &dyn Runner) {
         );
     }
     // Contest sessions and scheduled runs have no system addition (the persona stays out of them).
-    let bare = spec(&dir, false, false, false, &[]);
+    let bare = spec(&dir, false, false, &[]);
     for argv in [runner.interactive(&bare).unwrap(), runner.oneshot(&bare).unwrap()] {
         assert!(
             !argv.iter().any(|a| a.contains("system.md") || a.contains("페르소나")),
             "{name}: system text without system_append: {argv:?}"
         );
-    }
-    if !runner.presets() {
-        assert!(runner.preset_file("P", &dir).is_err(), "{name}: no presets, so preset_file must refuse");
     }
 }
 
@@ -344,20 +341,6 @@ fn render_prompt_fills_placeholders_and_notes_missing_subagents() {
     assert!(plain.contains("서브에이전트 기능이 없으면 같은 세션에서 차례로 수행한다"));
 }
 
-#[test]
-fn preset_overlay_from_omp_config() {
-    let dir = scratch("preset");
-    let yml = dir.join("config.yml");
-    std::fs::write(&yml, "modelPresets:\n  P:\n    modelRoles:\n      default: a/b:high\n      task: c/d\n    defaultThinkingLevel: high\n  Q:\n    modelRoles:\n      default: x/y\n").unwrap();
-    let out = omp::preset_overlay("P", &yml, &dir.join("o.yml")).unwrap();
-    let overlay: Value = serde_json::from_str(&std::fs::read_to_string(out).unwrap()).unwrap();
-    assert_eq!(overlay, json!({"modelRoles": {"default": "a/b:high", "task": "c/d"}, "defaultThinkingLevel": "high"}));
-    let q = omp::preset_overlay("Q", &yml, &dir.join("q.yml")).unwrap();
-    let overlay: Value = serde_json::from_str(&std::fs::read_to_string(q).unwrap()).unwrap();
-    assert_eq!(overlay, json!({"modelRoles": {"default": "x/y"}}));
-    assert!(omp::preset_overlay("Missing", &yml, &dir.join("m.yml")).unwrap_err().0.contains("Missing"));
-}
-
 /// The `PATH=` word every session command carries: the running binary's directory first, so the
 /// agents can call `ach`, which is not on the user's PATH.
 fn path_word() -> String {
@@ -370,7 +353,6 @@ fn config_with(runner: &str, workspace: &str) -> Config {
     let mut value = config::defaults();
     value["runner"] = json!(runner);
     value["workspace"] = json!(workspace);
-    value["preset_by_level"] = json!({"1": null, "2": null, "3": null, "4": null, "5": null});
     value["model_by_level"] = json!({"3": "opus"});
     serde_json::from_value(value).unwrap()
 }
@@ -388,7 +370,7 @@ fn launch_dry_run_per_workspace() {
     ] {
         let cfg = config_with(runner, workspace);
         let mut entry = routed_entry(&dir);
-        let result = launch::launch(&mut entry, &cfg, None, true).unwrap();
+        let result = launch::launch(&mut entry, &cfg, true).unwrap();
         let command = result["command"].as_str().unwrap();
         assert!(command.starts_with(&expect), "{runner}/{workspace}: {command}");
         assert_eq!(result["runner"], runner);
@@ -406,7 +388,7 @@ fn launch_dry_run_works_whether_the_adapter_mentions_or_inlines_the_instructions
     let dir = scratch("launch-claude");
     let d = dir.display().to_string();
     let mut entry = routed_entry(&dir);
-    let result = launch::launch(&mut entry, &config_with("claude", "headless"), None, true).unwrap();
+    let result = launch::launch(&mut entry, &config_with("claude", "headless"), true).unwrap();
     let command = result["command"].as_str().unwrap();
     assert!(command.starts_with(&format!(
         "cd {d} && env ACH_SESSION=demo-contest {} claude -p --model opus --permission-mode auto -- '@{d}/.harness/launch-prompt.md ",
@@ -417,7 +399,7 @@ fn launch_dry_run_works_whether_the_adapter_mentions_or_inlines_the_instructions
     // dry run must not write the real prompt file.
     let spaced = scratch("launch claude spaced");
     let mut entry = routed_entry(&spaced);
-    let result = launch::launch(&mut entry, &config_with("claude", "headless"), None, true).unwrap();
+    let result = launch::launch(&mut entry, &config_with("claude", "headless"), true).unwrap();
     let command = result["command"].as_str().unwrap();
     let text = result["prompt_text"].as_str().unwrap();
     assert!(command.contains(text.lines().next().unwrap()), "the instructions are inline: {command}");
@@ -429,27 +411,12 @@ fn launch_rejects_wrong_state_terminal_and_missing_level() {
     let dir = scratch("reject");
     let mut entry = routed_entry(&dir);
     entry.state = "gate_pass".into();
-    assert!(
-        launch::launch(&mut entry, &config_with("omp", "tmux"), None, true).unwrap_err().0.contains("routed 상태만")
-    );
+    assert!(launch::launch(&mut entry, &config_with("omp", "tmux"), true).unwrap_err().0.contains("routed 상태만"));
     let mut entry = routed_entry(&dir);
-    assert!(launch::launch(&mut entry, &config_with("omp", "terminal"), None, true).is_err());
-    assert!(launch::launch(&mut entry, &config_with("nope", "tmux"), None, true).is_err());
+    assert!(launch::launch(&mut entry, &config_with("omp", "terminal"), true).is_err());
+    assert!(launch::launch(&mut entry, &config_with("nope", "tmux"), true).is_err());
     entry.level = None;
-    assert!(launch::launch(&mut entry, &config_with("omp", "tmux"), None, true).unwrap_err().0.contains("레벨이 없다"));
-}
-
-#[test]
-fn presets_follow_the_adapter() {
-    let mut cfg = config_with("omp", "tmux");
-    cfg.preset_by_level.insert(3, Some("Deep".into()));
-    let omp = runners::get("omp").unwrap();
-    assert_eq!(launch::pick_preset(omp, &cfg, 3, None).unwrap().as_deref(), Some("Deep"));
-    assert_eq!(launch::pick_preset(omp, &cfg, 3, Some("Fast")).unwrap().as_deref(), Some("Fast"));
-    assert_eq!(launch::pick_preset(omp, &cfg, 2, None).unwrap(), None);
-    // An adapter without presets ignores preset_by_level and refuses an explicit --preset.
-    assert_eq!(launch::pick_preset(&Plain, &cfg, 3, None).unwrap(), None);
-    assert!(launch::pick_preset(&Plain, &cfg, 3, Some("Fast")).unwrap_err().0.contains("프리셋을 지원하지 않는다"));
+    assert!(launch::launch(&mut entry, &config_with("omp", "tmux"), true).unwrap_err().0.contains("레벨이 없다"));
 }
 
 #[test]

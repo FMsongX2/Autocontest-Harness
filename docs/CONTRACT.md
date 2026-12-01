@@ -51,14 +51,14 @@
 | 실행 지시문 | 저장소 `harness/prompts/launch.md`, `level_1.md` ~ `level_5.md`, 정기 실행 `automation.md`, 메인 인터페이스 역할 `main.md` |
 | 운영자 페르소나(선택, git 제외) | 설정 `persona.file`(기본 저장소 `data/persona.md`, 예시 `data/persona.example.md`). 메인 세션 전용, 12절 |
 | 확장 패키지 | 저장소 `package.json`, `extensions/contest-harness.ts`, 프롬프트 템플릿 `commands/contest-gate.md`, `commands/contest-init.md` (11절) |
-| 관리 컨트롤러 | 저장소 `controllers/`(Python 패키지, `python3 -m controllers <approve\|queue\|briefs\|preset>` 또는 `ach controller ...`, 21절). 실행 코드는 이곳에만 있고 `data/` 아래에는 상태·기록만 둔다 |
-| 컨트롤러 상태(git 제외) | 잠금 `data/controller-approve.lock`, `data/controller-queue.lock`. 위임 승인 컨트롤러 `data/auto-approve/events.jsonl`·`alerts.json`, 대기열 컨트롤러 `data/queue-master/queue.json`·`preset.json`·`brief-overrides.json`·`status.json`·`events.jsonl`·`alerts.json`(모두 0600, 원자적 쓰기, 21절) |
+| 관리 컨트롤러 | 저장소 `controllers/`(Python 패키지, `python3 -m controllers <approve\|queue\|briefs>` 또는 `ach controller ...`, 21절). 실행 코드는 이곳에만 있고 `data/` 아래에는 상태·기록만 둔다 |
+| 컨트롤러 상태(git 제외) | 잠금 `data/controller-approve.lock`, `data/controller-queue.lock`. 위임 승인 컨트롤러 `data/auto-approve/events.jsonl`·`alerts.json`, 대기열 컨트롤러 `data/queue-master/queue.json`·`brief-overrides.json`·`status.json`·`events.jsonl`·`alerts.json`(모두 0600, 원자적 쓰기, 21절) |
 | 위임 인계 기록(git 제외) | 잠금 `data/handoff.lock`, 요청마다 `data/handoff/<id>--<request_token>.json`(0600, 원자적 쓰기, 23절) |
 | 문서 템플릿 | 저장소 `harness/templates/` (`SPEC.md`, `PLAN.md`, `TASKS.md`, `JUDGE.md`, `RUBRIC.md`(점수표, 15절), `SUBMISSION.md`, `LEDGER.md`) |
-| 에이전트·스킬 원본 | 저장소 `agents/*.md`, `skills/contest-harness/` (러너별 설치 위치는 10절) |
+| 에이전트·스킬 원본 | 저장소 `agents/*.md`, `skills/<스킬>/`(`contest-harness`, `suno-download`) (러너별 설치 위치는 10절) |
 | 공모전 루트 | 설정 `contests_root` (기본 `~/contests`) |
 | 공모전 폴더 | `<contests_root>/<Folder>` (영문 PascalCase-하이픈, 예: `City-Shorts-2026`) |
-| 공모전 메타 | `<공모전 폴더>/.harness/contest.json` (레지스트리 항목 사본), `gate.json`, `launch-prompt.md`, `<러너>-preset.<확장자>`(러너 프리셋 파일, omp는 `omp-preset.yml`), `session.log`(headless 작업 환경), `judge/<stage>-<n>.json`(ContestJudge 채점 출력, `ach score`가 읽는다, 15절), `evaluation/<불투명 id>/packet/`(독립 평가 격리 패킷, 19절). `route`가 쓰는 공모전 `.gitignore`는 `.DS_Store`, `.venv/`, `__pycache__/`, `.private/`, `.harness/*-preset.*`, `.harness/launch-prompt.md`, `.harness/session.log`, `.harness/contest.json`을 뺀다. 이미 있는 `.gitignore`에는 없는 줄만 덧붙인다 |
+| 공모전 메타 | `<공모전 폴더>/.harness/contest.json` (레지스트리 항목 사본), `gate.json`, `launch-prompt.md`, `session.log`(headless 작업 환경), `judge/<stage>-<n>.json`(ContestJudge 채점 출력, `ach score`가 읽는다, 15절), `evaluation/<불투명 id>/packet/`(독립 평가 격리 패킷, 19절). `route`가 쓰는 공모전 `.gitignore`는 `.DS_Store`, `.venv/`, `__pycache__/`, `.private/`, `.harness/launch-prompt.md`, `.harness/session.log`, `.harness/contest.json`을 뺀다. 이미 있는 `.gitignore`에는 없는 줄만 덧붙인다 |
 | 공식 규칙 원문(git 제외) | 폴더가 생긴 뒤 `<공모전 폴더>/.private/rules/sha256/<16진 해시>`, 폴더가 생기기 전(게이트 때) 저장소 `data/rules/<id>/sha256/<16진 해시>`. 내용 주소로 저장하는 불변 파일(0400)이고 메타데이터는 레지스트리 `extra.rules`에 남는다(18절) |
 | 공모전 비공개 증거(git 제외) | `<공모전 폴더>/.private/`: 제출 증빙 원본(접수 화면·메일·목록 캡처, 20절), 체크포인트·규칙·평가·제출 입력 JSON. 레지스트리에는 경로·해시·안전한 상태만 남는다 |
 | 공모전 문서 | `<공모전 폴더>/CONTEST.md`(질문 절 제목 "사용자에게 확인할 것"), `README.md`, `SPEC.md`, `PLAN.md`, `TASKS.md`, `RUBRIC.md`(레벨 2 이상 점수표), `JUDGE.md`, `SUBMISSION.md`, `LEDGER.md`(레벨 4 실험·제출, `model`·`research`), `research/references.md`(레벨 5 레퍼런스) |
@@ -122,7 +122,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 
 `followup_pending`은 접수가 끝났고 본선·발표 등 미래 일정만 남은 상태다. 기존 제출 기록과 폴더를 보존하고 실행 슬롯을 차지하지 않으며 `ach clean` 대상에서도 제외한다. 미제출 공모전은 이 상태로 갈 수 없다. 실제 후속 제작을 재개할 때만 `ach resume`이 용량을 확인하고 세션을 연 뒤 `running`으로 옮긴다(10절 "세션 다시 열기와 닫기").
 
-작업 판(revision): 항목이 `running`에 들어간 마지막 시점(처음 실행 포함, `history` 기준)이 지금 작업 판이다. 수정 요청으로 `awaiting_approval → running`에 들어가거나 `ach resume`으로 다시 들어가면 새 작업 판이 시작되어, 이전 작업 판의 `final` 점수·제출 준비 기록·제출 승인은 새 제출을 허가하지 않는다. 레벨 5 계획 승인의 `plan_review → running`은 지금의 `plan` 점수를 무효로 만들지 않지만, `final` 점수는 지금 작업 판에 기록된 것이어야 한다. 프리셋만 바꾸는 `ach restart`는 작업 판을 바꾸지 않는다.
+작업 판(revision): 항목이 `running`에 들어간 마지막 시점(처음 실행 포함, `history` 기준)이 지금 작업 판이다. 수정 요청으로 `awaiting_approval → running`에 들어가거나 `ach resume`으로 다시 들어가면 새 작업 판이 시작되어, 이전 작업 판의 `final` 점수·제출 준비 기록·제출 승인은 새 제출을 허가하지 않는다. 레벨 5 계획 승인의 `plan_review → running`은 지금의 `plan` 점수를 무효로 만들지 않지만, `final` 점수는 지금 작업 판에 기록된 것이어야 한다. 세션만 다시 띄우는 `ach restart`는 작업 판을 바꾸지 않는다.
 
 제출 준비 기록(`ach readiness <id> --file F`): 세션이 최종 채점(레벨 2 이상)과 `ach check` 뒤, 승인 요청 전에 남긴다. 파일은 다음 다섯 필드가 모두 있어야 하고 타입이 맞아야 한다.
 
@@ -202,7 +202,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 
 ### 설정
 
-`data/config.json`(git 제외, 개인 설정)을 `src/config.rs`의 기본값 위에 덮어 읽는다. 처음에는 `ach init`이 `data/config.example.json`을 `data/config.json`으로 복사한다. 파일이 없으면 기본값을 쓴다. 적지 않은 키는 기본값을 쓴다. 사전 값 키(`preset_by_level`, `model_by_level`, `runner_args`, `persona`, `schedule`, `agent_models`)는 적은 키만 덮는다. 예: `{"preset_by_level": {"5": null}}`은 레벨 5만 바꾼다. 레벨 키는 문자열 `"1"`~`"5"`다.
+`data/config.json`(git 제외, 개인 설정)을 `src/config.rs`의 기본값 위에 덮어 읽는다. 처음에는 `ach init`이 `data/config.example.json`을 `data/config.json`으로 복사한다. 파일이 없으면 기본값을 쓴다. 적지 않은 키는 기본값을 쓴다. 사전 값 키(`model_by_level`, `runner_args`, `persona`, `schedule`, `agent_models`)는 적은 키만 덮는다. 예: `{"runner_args": {"omp": []}}`은 omp 인자만 바꾸고 다른 러너의 기본값은 그대로 둔다. 레벨 키는 문자열 `"1"`~`"5"`다.
 
 바꾸기: `ach config set <키> <값>`·`unset <키>`(아래 CLI 표). 키는 점으로 이은 경로(`schedule.cron`, `agent_models.ContestJudge`, `model_by_level.3`)다. `set`은 값이 JSON으로 읽히면(숫자, `true`/`false`, `null`, `"..."`, `[...]`, `{...}`) JSON으로, 아니면 문자열로 넣고, 가는 길에 없는 객체는 만든다. 쓰기 전에 기본값과 합친 설정 전체를 아래 검사로 확인하고, 통과할 때만 원자적으로 0600으로 쓴다. 통과하지 못하면 거절하고 파일은 그대로다. `unset`은 파일에서 키를 지워 기본값이 다시 적용되게 한다(파일에 없는 키면 오류).
 
@@ -215,8 +215,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `orca_repo_path` | `null`(= `contests_root`) | `orca` 작업 환경이 공모전 worktree를 만드는 git 저장소. Orca에 추가돼 있어야 한다 |
 | `runner` | `"omp"` | 공모전 세션·정기 실행·메인 세션의 기본 러너 어댑터 이름. 코어에 들어 있는 어댑터는 `omp`와 `claude`다(10절) |
 | `workspace` | `"orca"` | 공모전 세션의 작업 환경. `orca`, `tmux`, `headless`, `terminal` 중 하나(`terminal`은 `launch`가 거절한다) |
-| `preset_by_level` | `{"1": null, "2": null, "3": null, "4": null, "5": null}` | omp 전용. 레벨별 `~/.omp/agent/config.yml` `modelPresets` 이름(예: `{"2": "ResearchPreset"}`). 실행마다 `.harness/omp-preset.yml` 덮개를 만들어 `--config`로 넘기므로 전역 omp 설정은 바뀌지 않는다. `null`이면 프리셋 없이 띄운다. `launch --preset`을 주면 그 값을 쓴다 |
-| `model_by_level` | `{}` | 레벨별 모델 id. 러너 어댑터가 자기 모델 지정 인자로 넘긴다. omp는 프리셋이 없을 때 `--model`로 쓴다 |
+| `model_by_level` | `{}` | 레벨별 모델 id. 러너 어댑터가 자기 모델 지정 인자로 넘긴다(omp는 `--model`). 레벨이 비어 있으면 러너 기본 모델(omp는 전역 `modelRoles`)을 쓴다 |
 | `runner_args` | `{"omp": [], "claude": ["--permission-mode", "auto"]}` | 러너 이름별로 러너 명령에 그대로 덧붙이는 인자(`runner_args.<러너>`) |
 | `max_running` | `6` | 창: 동시에 진행할 공모전 수. 새 세션을 막는 유일한 상한이다(메모리·토큰은 알리기만 한다). 0이면 새 실행을 멈춘다 |
 | `ram_reserve_gb` | `8` | 사용자가 쓰는 앱 몫으로 남겨 둘 메모리(GB) |
@@ -263,7 +262,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `ach gate <id> --file gate.json` | 게이트 결과를 기록한다(`type`, `level`, `priority` 포함). `decision`에 따라 `gate_pass`/`rejected`/`hold`로 옮긴다 |
 | `ach gate-criteria <id> --file <정정 gate.json> --expected-revision N [--expected-request 토큰] [--criteria-key K \| --assumed-criteria] [--dry-run]` | 진행 중인 항목의 비어 있는 `gate.criteria`만 수락된 공식 규칙 근거로 채운다(7절 "심사기준 보완"). 공식 규칙이 부문별 기준이면 `--criteria-key`로 출품 부문의 `criteria` 규칙 하나를 고른다. 수락된 공식 규칙이 심사기준·배점을 공개하지 않았다고 적은 공모전은 `--assumed-criteria`로 기록된 점수가 쓴 균등 배분 기준을 [가정]으로 채운다(내부 독립 평가 1회용). 조건이 하나라도 어긋나면 아무것도 쓰지 않는다. 공모전 세션 안에서는 거절된다 |
 | `ach route <id> [--folder 이름] [--no-repo] [--no-workspace]` | 폴더(git 초기화·첫 커밋)·저장소·작업 공간·`CONTEST.md`를 만들고 `session`을 기록한 뒤 `routed`로 옮긴다. 쓰기 전에 사전 점검을 한다: `--no-workspace`가 아니면 작업 환경 백엔드(와 `orca_repo_path`가 있는지), `--no-repo`가 아니면 `gh`가 PATH에 있고 `gh auth status`가 성공하는지, git 커밋 신원. 오류는 고치는 법을 알려 준다. `.harness/contest.json` 초안을 `.harness/` 바로 뒤에 쓰므로, 실패한 뒤 다시 돌리면 이어서 한다. 폴더 이름과 같은 GitHub 저장소가 이미 있으면 private이고 비어 있거나 이 공모전의 것(`.harness/contest.json` 또는 `CONTEST.md`의 `\| 하네스 id \| <id> \|` 행)이어야 하고, 원격 `main`의 이력이 다르면 거절한다. 저장소를 만든 뒤 GitHub Actions를 끄고(`gh api -X PUT repos/<full>/actions/permissions -F enabled=false`), 실패하면 경고한다. JSON에 `warnings`가 있다. `existing_contests.md`와 커밋 메시지의 제목은 한 줄이다. 제출 기록부에 같은 공모전이 있으면 거절한다 |
-| `ach launch <id> [--preset 이름] [--dry-run] [--force]` | 설정 러너를 설정 작업 환경에서 `env ACH_SESSION=<id> PATH=<클론>/bin:… <명령>`으로 띄우고 `running`으로 옮긴다. 전체 상한, 그 레벨의 상한, 메모리 예산(메모리 압박 포함) 중 하나라도 여유가 없으면 거절한다(`--force`로만 넘김). 용량 검사와 실행은 `data/launch.lock`으로 직렬화한다. `--preset`은 omp 전용이다. `--dry-run`은 아무것도 쓰지 않고 명령과 지시문만 보여 준다. JSON은 `prompt`(실제 실행이 쓸 지시문 경로), `prompt_text`, `warnings`(PATH에 없는 러너·작업 환경 실행 파일)를 담고, 텍스트에도 경고를 낸다 |
+| `ach launch <id> [--dry-run] [--force]` | 설정 러너를 설정 작업 환경에서 `env ACH_SESSION=<id> PATH=<클론>/bin:… <명령>`으로 띄우고 `running`으로 옮긴다. 전체 상한, 그 레벨의 상한, 메모리 예산(메모리 압박 포함) 중 하나라도 여유가 없으면 거절한다(`--force`로만 넘김). 용량 검사와 실행은 `data/launch.lock`으로 직렬화한다. `--dry-run`은 아무것도 쓰지 않고 명령과 지시문만 보여 준다. JSON은 `prompt`(실제 실행이 쓸 지시문 경로), `prompt_text`, `warnings`(PATH에 없는 러너·작업 환경 실행 파일)를 담고, 텍스트에도 경고를 낸다 |
 | `ach peek <id> [--lines N]` | 띄운 세션의 화면(orca, tmux)이나 로그(headless) 끝 N줄(기본 40) |
 | `ach check <id>` | 공모전 폴더와 커밋 메시지에서 페르소나 흔적을 찾는다(12절) |
 | `ach transition <id> <상태> [--note N \| --note-file F] [--by 누가] [--persona-ok 사유] [--score-ok 사유]` | 상태를 옮긴다(4절 규칙, 레벨 5 승인 규칙, `awaiting_approval` 페르소나 검사·점수 관문). `plan_review → running`(`ach approve`만), `→ submitted`(`ach submit`만), `submitted`·`followup_pending → running`(`ach resume`만)은 거절한다. `--score-ok`는 점수 관문을 사유와 함께 넘긴다(이 사유는 사용자 승인에서만 통한다). `--by` 기본 `agent` |
@@ -288,8 +287,8 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `ach score <id>` | 점수 이력(시각, 단계, 총점/목표, 판정, 가장 많이 깎인 기준 셋) |
 | `ach clean <id> [--dry-run] [--purge] [--force]` | 제출 끝난 공모전의 세션을 닫고 로컬 폴더를 휴지통으로 옮긴다(16절). 조건이 하나라도 어긋나면 이유를 나열하고 아무것도 지우지 않는다. 풀리지 않은 제출 시도(`intent`·`dispatching`·`unknown`)가 있으면 `--force`로도 지우지 않는다. `--purge`는 완전히 지우고, `--force`는 그 밖의 조건 검사를 건너뛴다(폴더가 없으면 멈추지 않고 문제로 적는다). `--dry-run`은 검사 결과와 할 일만 보여 준다 |
 | `ach clean --all [--dry-run]` | `submitted`·`closed` 항목 전부를 같은 방식으로 훑어 정리한다 |
-| `ach restart <id> [--preset P] [--restore UUID] [--dry-run]` | `running`·`awaiting_approval`·`plan_review` 세션을 같은 세션 기록으로 다시 띄운다(10절 "세션 다시 열기와 닫기"). 상태와 작업 판은 그대로다 |
-| `ach resume <id> [--preset P] [--restore UUID] [--dry-run]` | `submitted`·`followup_pending` 항목의 실제 후속 작업을 재개한다. 용량을 확인하고 세션을 연 뒤에만 `running`으로 옮긴다(새 작업 판) |
+| `ach restart <id> [--restore UUID] [--dry-run]` | `running`·`awaiting_approval`·`plan_review` 세션을 같은 세션 기록으로 다시 띄운다(10절 "세션 다시 열기와 닫기"). 상태와 작업 판은 그대로다 |
+| `ach resume <id> [--restore UUID] [--dry-run]` | `submitted`·`followup_pending` 항목의 실제 후속 작업을 재개한다. 용량을 확인하고 세션을 연 뒤에만 `running`으로 옮긴다(새 작업 판) |
 | `ach session-close <id> --expected-state S --expected-history N [--dry-run]` | 끝난 공모전(`submitted`·`followup_pending`·`closed`·`skipped`·`duplicate`)의 세션만 닫는다. 폴더는 지우지 않는다. `ACH_SESSION` 안에서는 거절한다 |
 | `ach budget` | `omp usage --json`으로 공급자별 남은 한도와 pace를 계산해 권장 병렬 수를 낸다 |
 | `ach capacity` | 한도·메모리·진행 중 세션 수를 합쳐 지금 새로 띄울 수 있는 세션 수를 낸다(필드는 아래) |
@@ -306,7 +305,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `ach recover <id> --expected-observation <토큰> [--dry-run]` | 모든 복구 조건이 맞을 때만 같은 대화 기록으로 세션을 다시 연다(17절) |
 | `ach rules capture <id> --file F` / `ach rules review <id> --file F` / `ach rules acknowledge <id> --stage gate\|plan\|final --file F` / `ach rules status <id>` | 공식 규칙 원문 보관, 구조화 검토, 단계 재검토 확인, 상태(18절) |
 | `ach evaluation prepare <id> --file F` / `ach evaluation record <id> --file F` / `ach evaluation report <id>` / `ach evaluation outcome <id> --file F` / `ach evaluation calibration` | 독립 평가 패킷, 평가 기록, 같은 패킷 평가의 분산 보고, 공식 결과 기록, 관측 표본 집계(19절) |
-| `ach controller <approve\|queue\|briefs\|preset> [인자...]` | 저장소 루트에서 `python3 -m controllers ...`를 셸 없이 띄운다(21절) |
+| `ach controller <approve\|queue\|briefs> [인자...]` | 저장소 루트에서 `python3 -m controllers ...`를 셸 없이 띄운다(21절) |
 | `ach schedule install [--scheduler orca\|launchd\|cron]` | 설정 `schedule.cron` 주기로 정기 실행을 등록하거나, 이미 있으면 갱신한다. 기본 스케줄러는 설정 `schedule.scheduler`. 다른 스케줄러에도 정기 실행이 있으면 결과에 `warning`을 낸다(6절 정기 실행) |
 | `ach schedule remove [--scheduler orca\|launchd\|cron]` | `orca`는 하네스 automation을 지운다(그 worktree는 남기고 id를 알려 준다). `launchd`는 작업을 내리고 plist를 지운다. `cron`은 이 체크아웃의 crontab 블록만 지운다 |
 | `ach schedule status` | 설정 주기와 세 스케줄러의 실제 상태. 텍스트는 설정 줄 다음에 orca·launchd·cron마다 설치 여부, 설정과 일치 여부, 다음 실행을 짧게 낸다(JSON 필드는 아래 정기 실행 절) |
@@ -495,14 +494,12 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 | `binary()` | 없음 | PATH에서 찾는 실행 파일. 모든 명령은 이 이름으로 시작한다 |
 | `available()` | `binary()`가 PATH에 있는지 | `install --all`과 `autorun`이 본다 |
 | `subagents()` | 없음 | 하네스 에이전트를 서브에이전트로 돌릴 수 있는지. `false`면 `launch`가 실행 지시문 끝에 "같은 세션에서 차례로" 절을 덧붙인다(5절) |
-| `presets()` | `false` | 이름 붙은 모델 프리셋(`preset_by_level`, `launch --preset`)이 있는지 |
-| `preset_file(name, dir)` | 오류(프리셋 없음, `model_by_level`을 쓰라는 안내) | 프리셋 `name`을 이번 실행용 파일로 공모전 `.harness/`에 `<러너>-preset.<확장자>`로 쓰고 그 경로를 돌려준다 |
 | `orca_agent()` | 없음(`None`) | Orca automation이 이 러너를 띄울 때 쓰는 에이전트 id. `schedule.scheduler = "orca"`에 필요하다(6절 정기 실행) |
 | `interactive(spec)` | 없음 | 대화형 세션 명령. 지시문 파일을 먼저 읽고 시작한다 |
 | `oneshot(spec)` | 없음 | 터미널 없이 지시문을 한 번 수행하고 끝나는 명령 |
 | `session_records(cwd)` | `None`(목록 불가) | 작업 디렉터리가 `cwd`인 이 러너의 저장된 세션 id 목록(최신 순). `restore`가 받는 id다. `None`이면 `restart`·`resume`에 `--restore <UUID>`를 직접 줘야 한다 |
-| `restore(spec, id, message, interactive)` | 거절 | 저장된 세션 `id`(UUID만)를 `spec.cwd`에서 `spec`의 프리셋·모델·시스템 추가·`runner_args`로 다시 열고 `message`를 다음 턴으로 보내는 명령. `interactive`가 `false`면 터미널 없는 작업 환경용. 지원하지 않으면 명시적으로 거절하고, 하네스는 새 세션으로 몰래 바꾸지 않는다. omp는 `--restore <id>`, claude는 `--resume <id>` |
-| `install(root)` | 없음 | 에이전트(`agents/*.md`, 러너 형식이 다르면 변환), 스킬(`skills/contest-harness`), 지원하면 확장 패키지를 설치한다. 여러 번 돌려도 결과가 같아야 한다 |
+| `restore(spec, id, message, interactive)` | 거절 | 저장된 세션 `id`(UUID만)를 `spec.cwd`에서 `spec`의 모델·시스템 추가·`runner_args`로 다시 열고 `message`를 다음 턴으로 보내는 명령. `interactive`가 `false`면 터미널 없는 작업 환경용. 지원하지 않으면 명시적으로 거절하고, 하네스는 새 세션으로 몰래 바꾸지 않는다. omp는 `--restore <id>`, claude는 `--resume <id>` |
+| `install(root)` | 없음 | 에이전트(`agents/*.md`, 러너 형식이 다르면 변환), 스킬(`skills/` 아래 `SKILL.md`가 있는 폴더 전부), 지원하면 확장 패키지를 설치한다. 여러 번 돌려도 결과가 같아야 한다 |
 | `installed(root)` | `None`(알 수 없음) | 이 체크아웃용으로 설치돼 있는지(`Some(true)`/`Some(false)`). `ach doctor`가 본다. omp는 `omp plugin list --json`에 켜진 `contest-harness`가 있고 그것이 이 체크아웃을 가리키는지 본다 |
 | `apply_agent_models(models)` | 값이 하나라도 `Some`이면 거절(에이전트별 모델 미지원), 모두 `None`이면 할 일 없음 | `ach install`이 설정 러너에 부른다. `models`는 `agent_models`(에이전트 이름 → `Some(모델 지정)` 또는 지우라는 `None`)다. 하네스가 읽는 곳에 적용하고 동작마다 사람이 읽을 줄 하나를 돌려준다. `models`에 없는 에이전트와 하네스 밖의 설정은 건드리지 않는다. 여러 번 돌려도 결과가 같아야 한다 |
 | `agent_models()` | `None`(알 수 없음) | 러너가 지금 하네스 에이전트에 쓰는 모델(에이전트 이름 → 모델 지정). `ach agents`와 `ach doctor`가 본다 |
@@ -517,7 +514,6 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 - `first_message`: 지시문을 따르라는 첫 사용자 메시지. 지시문 본문을 첫 메시지로 넘기는 어댑터는 생략할 수 있다.
 - `system_append`: 덧붙일 시스템 프롬프트(페르소나 + 메인 역할). 메인 세션(`ach chat`)에만 있고, 공모전 세션과 정기 실행에서는 늘 비어 있다(페르소나 없음).
 - `model`: 모델 id(`model_by_level`). 없으면 러너 기본값을 쓴다.
-- `preset_file`: 이번 실행에 `preset_file()`이 쓴 파일(프리셋이 있는 어댑터만).
 - `extra_args`: 설정 `runner_args.<러너>`. 바꾸지 않고 순서대로 넘긴다.
 
 어댑터용 도움 함수(`src/runners/mod.rs`): `which`(PATH의 실행 파일 경로), `prompt_text`(지시문을 첫 메시지로 넘기는 러너용 본문. `prompt`가 있으면 그것을, 없으면 `prompt_file`을 읽는다), `system_text`(시스템 프롬프트 덧붙이기를 본문으로 넘기는 러너용), `link`(심볼릭 링크를 건다. 옛 심볼릭 링크는 바꾸고 실제 파일은 덮지 않는다), `write_file`(같은 내용이 이미 있으면 쓰지 않는다), `run_cli`(설치 중 러너 CLI를 돌리고 실패하면 출력과 함께 오류), `AgentDoc`·`agent_docs`(`agents/*.md`의 앞머리와 본문을 읽어 다른 형식으로 변환할 때 쓴다).
@@ -529,15 +525,13 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 - `runner_args`가 바뀌지 않고 순서대로 들어간다.
 - 시스템 프롬프트 덧붙이기는 `system_append`가 있을 때만 명령에 나타난다.
 - 한 번 실행 명령은 대화형 명령과 다르다.
-- `presets()`가 `false`면 `preset_file()`이 거절한다.
 
 | 항목 | `omp` 어댑터 |
 |---|---|
-| 대화형 명령 | `omp --cwd <폴더> [--config <프리셋 파일>] [--model M] [--append-system-prompt <파일>] <runner_args> @<지시문> "<첫 메시지>"` |
+| 대화형 명령 | `omp --cwd <폴더> [--model M] [--append-system-prompt <파일>] <runner_args> @<지시문> "<첫 메시지>"` |
 | 한 번 실행 명령 | 같은 명령에서 `--cwd <폴더>` 바로 뒤에 `-p` |
 | 서브에이전트 | 있음(`task` 도구) |
-| 프리셋 | `~/.omp/agent/config.yml`의 `modelPresets`. `preset_file`이 그 프리셋을 `.harness/omp-preset.yml` 덮개로 써서 `--config`로 넘기므로 전역 omp 설정은 바뀌지 않는다 |
-| 모델 지정 | 프리셋이 없으면 `model_by_level`을 `--model`로 |
+| 모델 지정 | `model_by_level`을 `--model`로. 없으면 omp 전역 `modelRoles` |
 | 시스템 프롬프트 덧붙이기(메인 세션) | `--append-system-prompt <파일>` |
 | Orca 에이전트 | `omp` |
 | `ach install` | `omp plugin link <저장소>`(확장·스킬·명령·에이전트를 패키지로 읽는다, 11절). 예전 방식으로 `~/.omp/agent/agents/`·`~/.omp/agent/skills/contest-harness`에 걸었던, 저장소를 가리키는 심볼릭 링크는 지운다 |
@@ -545,7 +539,7 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 
 <p>표 9. omp 어댑터</p>
 
-`claude` 어댑터(Claude Code, 정기 실행을 headless로 돌려 봤고 대화형 공모전 세션은 돌려 보지 않음): 대화형 `claude [--model M] [--append-system-prompt <본문>] <runner_args> -- "@<지시문 경로> <첫 메시지>"`, 한 번 실행은 `claude` 바로 뒤에 `-p`. Claude Code는 `@경로` 언급으로 파일을 대화에 읽어 들인다(한 번 실행과 대화형 모두 확인). 경로에 공백이 있으면 언급으로 넘길 수 없어 지시문 본문을 그대로 넘긴다. `--`는 목록을 받는 옵션이 지시문을 삼키지 않게 한다. 서브에이전트 있음(`Agent` 도구), 프리셋 없음, Orca 에이전트 `claude`, `runner_args.claude` 기본값 `--permission-mode auto`. `install`은 `agents/*.md`를 `~/.claude/agents/contest-harness/<이름>.md` 서브에이전트 파일(`tools`는 Claude Code 이름으로 옮기고 없는 도구는 뺀다, `model: inherit`, `skills`, 출력 스키마는 본문 끝 절)로 변환하고 `agents/`에서 사라진 파일은 지우며, 스킬을 `~/.claude/skills/contest-harness`에 링크한다. 에이전트별 모델은 Claude Code에 이름별 설정 키가 없어서 그 파일의 `model` 필드에 쓴다(별칭 `opus`·`sonnet`·`haiku`·`fable`, 전체 모델 id, `None`은 `inherit`). 다시 설치해도 `inherit`가 아닌 선택은 남고, `agent_models()`와 `installed()`는 그 파일을 읽는다. 확장(`/contest` 명령)은 없다.
+`claude` 어댑터(Claude Code, 정기 실행을 headless로 돌려 봤고 대화형 공모전 세션은 돌려 보지 않음): 대화형 `claude [--model M] [--append-system-prompt <본문>] <runner_args> -- "@<지시문 경로> <첫 메시지>"`, 한 번 실행은 `claude` 바로 뒤에 `-p`. Claude Code는 `@경로` 언급으로 파일을 대화에 읽어 들인다(한 번 실행과 대화형 모두 확인). 경로에 공백이 있으면 언급으로 넘길 수 없어 지시문 본문을 그대로 넘긴다. `--`는 목록을 받는 옵션이 지시문을 삼키지 않게 한다. 서브에이전트 있음(`Agent` 도구), Orca 에이전트 `claude`, `runner_args.claude` 기본값 `--permission-mode auto`. `install`은 `agents/*.md`를 `~/.claude/agents/contest-harness/<이름>.md` 서브에이전트 파일(`tools`는 Claude Code 이름으로 옮기고 없는 도구는 뺀다, `model: inherit`, `skills`, 출력 스키마는 본문 끝 절)로 변환하고 `agents/`에서 사라진 파일은 지우며, `skills/`의 스킬마다 `~/.claude/skills/<스킬>`에 링크한다. 에이전트별 모델은 Claude Code에 이름별 설정 키가 없어서 그 파일의 `model` 필드에 쓴다(별칭 `opus`·`sonnet`·`haiku`·`fable`, 전체 모델 id, `None`은 `inherit`). 다시 설치해도 `inherit`가 아닌 선택은 남고, `agent_models()`와 `installed()`는 그 파일을 읽는다. 확장(`/contest` 명령)은 없다.
 
 | 작업 환경 | 대화형 | `route`가 만드는 것(`workspace_id`) | `launch`가 띄우는 방식(`handle`) | `peek` |
 |---|---|---|---|---|
@@ -560,8 +554,8 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 
 ### 세션 다시 열기와 닫기
 
-- `ach restart <id> [--preset P] [--restore UUID] [--dry-run]`: `running`·`awaiting_approval`·`plan_review` 세션을 같은 대화 기록으로 다시 띄운다(프리셋 바꾸기 등). `--restore`가 없으면 항목에 저장된 세션 기록이나 러너의 `session_records`가 내는 기록 하나를 쓰고, 기록이 없거나 여럿이라 고를 수 없으면 기록을 버리지 않고 거절한다. 상태와 작업 판은 바뀌지 않는다.
-- `ach resume <id> [--preset P] [--restore UUID] [--dry-run]`: `submitted`·`followup_pending` 항목의 실제 후속 작업(본선 준비 등)을 재개한다. `data/launch.lock` 아래에서 용량을 확인하고 세션을 실제로 연 뒤에만 `running`으로 옮긴다(새 작업 판). 저장된 기록이 없으면 경고와 함께 지시문과 기존 결과물로 새로 시작한다.
+- `ach restart <id> [--restore UUID] [--dry-run]`: `running`·`awaiting_approval`·`plan_review` 세션을 같은 대화 기록으로 다시 띄운다(멈추거나 끊긴 세션 등). `--restore`가 없으면 항목에 저장된 세션 기록이나 러너의 `session_records`가 내는 기록 하나를 쓰고, 기록이 없거나 여럿이라 고를 수 없으면 기록을 버리지 않고 거절한다. 상태와 작업 판은 바뀌지 않는다.
+- `ach resume <id> [--restore UUID] [--dry-run]`: `submitted`·`followup_pending` 항목의 실제 후속 작업(본선 준비 등)을 재개한다. `data/launch.lock` 아래에서 용량을 확인하고 세션을 실제로 연 뒤에만 `running`으로 옮긴다(새 작업 판). 저장된 기록이 없으면 경고와 함께 지시문과 기존 결과물로 새로 시작한다.
 - 두 명령 모두 `ACH_SESSION`, `PATH`, `runner_args`, 기록된 작업 환경·러너를 그대로 쓰고, 기록 복원은 러너의 `restore`(표 8)로 한다. 어댑터가 복원을 지원하지 않으면 명시적인 오류를 낸다. 실패하면 항목을 `running`으로 남기지 않는다.
 - `ach session-close <id> --expected-state S --expected-history N [--dry-run]`: 끝난 공모전(`submitted`·`followup_pending`·`closed`·`skipped`·`duplicate`)의 세션만 닫는다. 레지스트리 잠금 아래에서 상태와 `history` 길이가 기대값과 같을 때만 기록된 작업 환경으로 닫고, 작업 환경의 `is_open`이 더는 살아 있다고 하지 않을 때(알 수 없는 백엔드는 `close` 성공)까지 확인한 뒤에만 세션 handle을 지운다. 실패하면 handle을 남겨 다시 시도할 수 있게 한다. 폴더는 지우지 않는다(16절 `ach clean`). 공모전 세션(`ACH_SESSION`) 안에서는 거절한다.
 - 작업 환경 인터페이스(`src/workspaces/mod.rs`의 `Workspace`)는 `close(handle)`과 함께 `is_open(handle)`을 둔다. `Some(true)`는 아직 살아 있음, `Some(false)`는 사라짐, `None`은 백엔드가 알 수 없음이다(기본값). orca·tmux·headless는 상태를 알려 준다. 닫기 확인은 공용 도우미 `close_confirmed`가 맡는다.
@@ -980,9 +974,8 @@ CLI는 lifecycle 직렬화와 레지스트리 CAS 아래에서 다시 관측해 
 | 명령 | 하는 일 |
 |---|---|
 | `ach controller approve [--once] [--dry-run] [--interval 초(기본 120)]` | 위임 승인 컨트롤러. 주기마다 `ach reconcile --apply`(관측·저장만, 복구·실행 없음), `awaiting_approval` 항목마다 `ach handoff <id> --trigger controller`(승인과 세션 인계는 CLI가 한다, 23절. 컨트롤러는 터미널에 입력하지 않는다), 끝난 공모전 `session-close`, `clean`. 준비 줄 `AUTOAPPROVE_READY` |
-| `ach controller queue [--once] [--dry-run] [--interval 초(기본 60)]` | 대기열 컨트롤러. 주기마다 `data/queue-master/queue.json`·`preset.json`과 `new_work_frozen`을 다시 읽고, 동결이 아니면 `queue.json`에 있는 `routed` 항목만 용량 안에서 `launch`한다. 복구는 하지 않는다. 준비 줄 `QUEUE_READY` |
+| `ach controller queue [--once] [--dry-run] [--interval 초(기본 60)]` | 대기열 컨트롤러. 주기마다 `data/queue-master/queue.json`과 `new_work_frozen`을 다시 읽고, 동결이 아니면 `queue.json`에 있는 `routed` 항목만 용량 안에서 `ach launch <id>`로 띄운다. 복구는 하지 않는다. 준비 줄 `QUEUE_READY` |
 | `ach controller briefs create <id>...` / `ach controller briefs refresh [--dry-run] [--adopt-legacy] (--id <id>... \| --file <지시서>...)` | 세션 지시서 `.private/controller-brief.md`를 만들거나 관리 영역만 갱신한다(백업 보존). 검토가 필요하면 종료 코드 3 |
-| `ach controller preset <프리셋> (<id>... \| --all \| --video) [--resume] [--dry-run]` / `ach controller preset --pick` | 세션 모델 프리셋 전환 / `ach budget`으로 고른 프리셋 출력 |
 
 <p>표 15. 관리 컨트롤러</p>
 
@@ -990,14 +983,14 @@ CLI는 lifecycle 직렬화와 레지스트리 CAS 아래에서 다시 관측해 
 - 모든 하위 명령은 무엇이든 쓰기 전에 `ach contract --json`의 `protocol`이 2인지 확인하고, 아니면 종료 코드 2로 멈춘다.
 - `approve`·`queue`는 수명 동안 비차단 advisory 잠금(`data/controller-approve.lock`, `data/controller-queue.lock`)을 잡는다. 이미 돌고 있으면 종료 코드 75(`already running`)로 거절한다. 프로세스가 죽으면 커널이 잠금을 푼다. `--dry-run`은 잠금을 잡지 않고 파일을 쓰지 않는다(표준 출력만). `--once`는 잠금을 잡고 한 주기만 돈다.
 - 오류는 공모전마다 따로 기록하고 다음 공모전으로 넘어간다. 계약 불일치는 쓰기 전에 전체를 멈춘다.
-- 상태 파일(원자적 쓰기, 0600): `data/auto-approve/alerts.json`, `data/queue-master/alerts.json`, `data/queue-master/status.json`. 기록: `data/auto-approve/events.jsonl`, `data/queue-master/events.jsonl`. 입력: `data/queue-master/queue.json`(`{window, preset, preset_non_video?, contests: [], excluded: []}`), `preset.json`(`{video, non_video}`, `non_video`는 `"auto"` 가능), `brief-overrides.json`(`{version?, common?, procedure?, special?: {<id>: 마크다운}, launch_handoff?}`, 비공개 운영자 값. 없으면 공개 기본값).
+- 상태 파일(원자적 쓰기, 0600): `data/auto-approve/alerts.json`, `data/queue-master/alerts.json`, `data/queue-master/status.json`. 기록: `data/auto-approve/events.jsonl`, `data/queue-master/events.jsonl`. 입력: `data/queue-master/queue.json`(`{window, contests: [], excluded: []}`), `brief-overrides.json`(`{version?, common?, procedure?, special?: {<id>: 마크다운}, launch_handoff?}`, 비공개 운영자 값. 없으면 공개 기본값).
 - 운영자 전용 사실(특정 공모전의 특수 지시 등)은 공개 코드가 아니라 `brief-overrides.json`에 둔다.
 
 알림: 지문은 `{code, status(정렬한 이유 코드), deadline_band}`의 SHA-256이다. 새로 생기거나 바뀌면 `alert`(`change: new|changed`), 사라지면 `alert_resolved`를 한 번 기록하고, 같은 지문은 재시작 뒤에도 다시 쓰지 않는다. `deadline_band`: `none`, `invalid`(읽을 수 없거나 시간대 없는 마감), `expired`, `lt24h`, `lt72h`, `lt7d`, `gte7d`. 코드: `approval_blocked`(대기 사유), `user_approval_request`(사용자 승인을 기다리는 요청), `handoff_attention`(승인·인계 자체가 어긋남: `session_unavailable`, `approve_refused`, `send_failed`, `handoff_unknown`), `runtime_attention`(상태에 `runtime:<상태>`, `checkpoint_invalid`, `needs_user_input`, `recoverable` 등), `clean_refused`, `session_close_refused`, `contest_error`, `new_work_frozen`, `brief_pending`, `capacity_wait`, `level_capacity_wait`, `queue_unknown_contest`, `queue_config_invalid`, `reconcile_failed`(공모전 id `*`), `deadline_expired`, `launch_unverified`, `handoff_unverified`. 그 밖의 기록 이름: 위임 승인 컨트롤러 `handed_off`, `would_approve_and_hand_off`, `would_hand_off`, `cleaned`, `would_clean`, `session_closed`, `would_close_session`, `cycle_error`; 대기열 컨트롤러 `checkpoint`(바뀔 때만), `batch_settled`, `batch_blocked`, `launched`, `would_launch`, `handoff`, `handoff_unverified`, `cycle_error`. 기록에는 코드와 상태만 남기고 사적 메모·접수 문구를 옮기지 않는다.
 
 0.9.4: 위임 승인 컨트롤러의 `approval_blocked` 알림 상태에는 사람에게 보일 상태 코드 `display:<state>`(23절)가 함께 들어가고, 기록 이름에 `reapproved`(같은 제출물의 새 토큰에 승인만 다시 기록)와 `would_reapprove`가 더해졌다.
 
-종료 코드(컨트롤러): 0 정상, 1 `--once` 주기 오류, 2 계약 불일치·사용법 오류, 3 지시서 검토 필요(`briefs`), 75 잠금이 이미 잡혀 있음. `preset.json`의 `non_video: "auto"`는 `auto_providers`(`{공급자: 프리셋}`)와 `auto_default`가 있어야 하고, 없으면 거절한다. `brief-overrides.json`의 `common`은 `## 필수 운영 규칙`, `procedure`는 `## 절차`로 시작해야 하고 `version`은 한 단어다. `status.json`에는 `new_work_frozen`도 남는다.
+종료 코드(컨트롤러): 0 정상, 1 `--once` 주기 오류, 2 계약 불일치·사용법 오류, 3 지시서 검토 필요(`briefs`), 75 잠금이 이미 잡혀 있음. `brief-overrides.json`의 `common`은 `## 필수 운영 규칙`, `procedure`는 `## 절차`로 시작해야 하고 `version`은 한 단어다. `status.json`에는 `new_work_frozen`도 남는다.
 
 확인 기준: 두 번째 `queue` 프로세스는 75로 끝난다. `protocol`이 2가 아니면 아무 파일도 바뀌지 않는다. 동결 중 `queue`는 아무것도 띄우지 않는다. 같은 경고가 재시작 뒤 다시 기록되지 않는다.
 

@@ -1,13 +1,13 @@
-"""`python3 -m controllers <approve|queue|briefs|preset> [args...]`.
+"""`python3 -m controllers <approve|queue|briefs> [args...]`.
 
 Every mode first checks `ach contract` (protocol 2) and exits 2 before any change on a mismatch.
 """
 import sys
 
-from . import approve, briefs, preset, queue
+from . import approve, briefs, queue
 from .common import Ach, ContractError, EXIT_CONTRACT, preflight
 
-MODES = {'approve': approve.main, 'queue': queue.main, 'briefs': briefs.main, 'preset': preset.main}
+MODES = {'approve': approve.main, 'queue': queue.main, 'briefs': briefs.main}
 DAEMONS = {'approve', 'queue'}  # these preflight inside `serve`, before their lock and every cycle
 
 

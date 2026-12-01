@@ -72,7 +72,7 @@ bin/ach config get            # 적용된 전체 설정
 러너가 omp일 때의 방법이다. Claude Code(`claude`)는 이 절 끝의 차이만 다르다. 다른 러너는 그 어댑터 문서를 따른다.
 
 - **쓸 수 있는 모델**: `omp models`의 목록을 보여 준다. 고르지 않으면 omp의 역할 모델(`modelRoles`, `omp config get modelRoles`)을 그대로 쓴다.
-- **공모전 세션(레벨별)**: 레벨마다 omp 프리셋 이름(`preset_by_level.<레벨>`, `omp config get modelPresets`) 또는 모델 id(`model_by_level.<레벨>`)를 고른다. 둘 다 비우면 omp 기본값이다.
+- **공모전 세션(레벨별)**: 레벨마다 모델 id(`model_by_level.<레벨>`)를 고른다. 비우면 omp 기본값(`modelRoles`)이다.
 - **에이전트별**: `bin/ach agents`로 목록과 각 에이전트의 기본 역할, 지금 적용된 모델을 보여 준다. 고를 때 참고할 일의 성격은 다음과 같다.
   - `ContestJudge`: 기획과 결과물을 엄격하게 채점한다. 가장 강한 모델이 좋다.
   - `ContestHQ`: 레벨 3~5의 계획과 지휘를 맡는다. 강한 모델이 좋다.
@@ -85,12 +85,12 @@ bin/ach config get            # 적용된 전체 설정
 
   ```bash
   bin/ach config set agent_models.ContestJudge '<모델 id>'
-  bin/ach config set model_by_level.3 '<모델 id>'      # 또는 preset_by_level.3 '<프리셋>'
+  bin/ach config set model_by_level.3 '<모델 id>'
   bin/ach config set agent_models.ContestJudge null    # 고른 것을 되돌린다(다음 install에서 해제)
   ```
 
   에이전트별 모델은 6단계의 `bin/ach install`이 적용한다. omp에서는 omp 전역 설정 `task.agentModelOverrides`에 하네스 에이전트 이름으로만 써 넣고, 다른 에이전트의 설정은 건드리지 않는다.
-- **Claude Code(`claude`)일 때**: 프리셋이 없으므로 레벨별로는 `model_by_level`만 쓴다. 모델 값은 Claude Code의 모델 별칭(`opus`, `sonnet`, `haiku`)이나 전체 모델 id다. 에이전트별 모델은 `bin/ach install`이 `~/.claude/agents/contest-harness/<이름>.md`의 `model` 필드에 쓰고, 고르지 않은 에이전트는 그 에이전트를 띄운 세션의 모델(`inherit`)을 쓴다.
+- **Claude Code(`claude`)일 때**: 레벨별 모델 값은 Claude Code의 모델 별칭(`opus`, `sonnet`, `haiku`)이나 전체 모델 id다. 에이전트별 모델은 `bin/ach install`이 `~/.claude/agents/contest-harness/<이름>.md`의 `model` 필드에 쓰고, 고르지 않은 에이전트는 그 에이전트를 띄운 세션의 모델(`inherit`)을 쓴다.
 
 ## 6. 설치·정기 실행·점검
 

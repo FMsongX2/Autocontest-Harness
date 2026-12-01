@@ -1243,7 +1243,7 @@ exec sleep 30
         e.state = "running".into();
         e.folder = Some(folder.display().to_string());
         e.session = Some(json!({"workspace": "headless", "workspace_id": null, "runner": "omp",
-            "handle": dead_handle(&folder), "session_id": UUID, "preset": null}));
+            "handle": dead_handle(&folder), "session_id": UUID}));
         registry::write(|reg| {
             reg.contests.insert(e.id.clone(), e.clone());
             Ok(())
@@ -1375,7 +1375,7 @@ exec sleep 30
         assert!(summary["blockers"].as_array().unwrap().contains(&json!("recovery_interrupted")));
 
         // A person restarts by hand: the marker moves into the record.
-        let out = lifecycle::restart("unit-crash", &config(), None, None, false).unwrap();
+        let out = lifecycle::restart("unit-crash", &config(), None, false).unwrap();
         let rec = current("unit-crash").extra[KEY].clone();
         assert!(rec.get("recovery_pending").is_none(), "{rec}");
         assert_eq!(rec["recoveries"][0]["completed_by"], "restart");

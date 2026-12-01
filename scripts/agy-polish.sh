@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Run one prose-polishing step on Gemini through the Antigravity CLI (`agy`), not through the
-# session runner. Used by ContestEditor and by the humanize-korean step (skill "한글 윤문 단계").
+# Run one writing step on Gemini through the Antigravity CLI headless mode (`agy -p`), not through
+# the session runner. Used by ContestEditor, the humanize-korean step (skill "한글 윤문 단계"), and the
+# omp agents CreativeWriter and ReportReviewer.
 #
 #   scripts/agy-polish.sh --dir <work dir> --instructions <file> [--files <path>...] [--model <id>]
 #
@@ -10,7 +11,7 @@
 # --files         files agy is expected to change or create (relative to --dir or absolute);
 #                 their SHA-256 before and after is reported, and a failed call is retried only
 #                 while none of them changed (so a half-applied edit is never polished twice).
-# --model         default gemini-4-hydrogen-high (list: `agy models`).
+# --model         default gemini-4-neon-high (list: `agy models`).
 #
 # agy may read files and write files; it cannot run commands (headless mode denies them).
 # Prints one JSON line {ok, model, attempts, changed, unchanged, log} and exits 0 only when agy
@@ -18,7 +19,7 @@
 # checks before adopting anything.
 set -euo pipefail
 
-dir="" instructions="" model="gemini-4-hydrogen-high" files=()
+dir="" instructions="" model="gemini-4-neon-high" files=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) dir="$2"; shift 2 ;;

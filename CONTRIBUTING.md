@@ -32,13 +32,11 @@ Create `src/runners/<name>.rs` with a unit struct and `impl Runner for <Struct>`
 | `binary()` | none | The executable looked up on `PATH`. Every command line starts with it |
 | `available()` | `binary()` is on `PATH` | Override only if the harness needs more than the binary |
 | `subagents()` | none | `true` if the harness can run the harness agents (`agents/*.md`) as subagents through a task or agent tool. With `false`, `ach launch` tells the session to run those steps one after another itself |
-| `presets()` | `false` | `true` if the harness has named model presets (`preset_by_level`, `ach launch --preset`) |
-| `preset_file(name, dir)` | error | Write the per-run file for preset `name` under `dir` (the contest's `.harness/`), named `<runner>-preset.<ext>`, and return its path. It reaches the command as `Spec::preset_file` |
 | `orca_agent()` | `None` | The agent id Orca uses for this harness (`orca automations create --provider`). Needed for `schedule.scheduler = "orca"` |
 | `interactive(spec)` | none | A command for a session with a TTY that starts by reading the instructions |
 | `oneshot(spec)` | none | A command that runs the instructions once without a TTY and exits. The `headless` workspace and `ach autorun` use it |
 | `session_records(cwd)` | `None` | Saved sessions of this harness whose working directory is `cwd`, as ids `restore` accepts, newest first. `None` when the adapter cannot list them; `ach restart` and `ach resume` then need an explicit `--restore <UUID>` |
-| `restore(spec, id, message, interactive)` | refuses | A command that reopens saved session `id` (a UUID, checked with `runners::valid_session_id`) in `spec.cwd` with the spec's preset, model, system addition and `runner_args`, then sends `message` as the next turn. `interactive` is `false` for workspaces without a TTY. Refuse if the harness cannot restore; `ach restart`/`resume` never fall back to a fresh session silently. omp uses `--restore <id>`, Claude Code `--resume <id>` |
+| `restore(spec, id, message, interactive)` | refuses | A command that reopens saved session `id` (a UUID, checked with `runners::valid_session_id`) in `spec.cwd` with the spec's model, system addition and `runner_args`, then sends `message` as the next turn. `interactive` is `false` for workspaces without a TTY. Refuse if the harness cannot restore; `ach restart`/`resume` never fall back to a fresh session silently. omp uses `--restore <id>`, Claude Code `--resume <id>` |
 | `install(root)` | none | Install the agents, the skill, and, where the harness has one, an extension package from the checkout at `root`. Idempotent. One human-readable line per action |
 | `installed(root)` | `None` | Whether the harness agents, skill, and extension are installed for the checkout at `root`: `Some(true)` or `Some(false)`, or `None` when the adapter cannot tell. `ach doctor` reports it. The omp adapter checks that `omp plugin list --json` has an enabled `contest-harness` package that resolves to `root` |
 | `apply_agent_models(models)` | refuses any `Some`; all `None` is a no-op | Apply `agent_models` from the config (agent name to `Some(selector)` in this harness's model syntax, or `None` to remove a choice the harness applied before) where the harness reads per-agent models. `ach install` calls it for the configured runner only. Touch only the agents named in `models`, leave every other setting alone, and return one human-readable line per action. Idempotent. The omp adapter merges the names into omp's global `task.agentModelOverrides` (`omp config get`, then `omp config set`) |
@@ -56,7 +54,6 @@ Create `src/runners/<name>.rs` with a unit struct and `impl Runner for <Struct>`
 | `first_message` | The first user message, telling the agent to follow the instructions | May be left out when the instructions themselves are the first message |
 | `system_append` | The persona and main role, for the main session (`ach chat`) only | As a system-prompt file or text (`runners::system_text`). Contest sessions and scheduled runs always get `None`, so nothing persona-related may appear then |
 | `model` | `model_by_level` for the contest's level | The harness's model flag. If it has none, say so in the pull request |
-| `preset_file` | The file `preset_file()` wrote | However the harness reads presets |
 | `extra_args` | `runner_args.<name>` from the config | Unchanged and in order |
 
 <p>Table 2. <code>Spec</code> fields</p>
@@ -68,7 +65,7 @@ In `src/runners/mod.rs`, add `pub mod <name>;` and append `&<name>::<Struct>` to
 ### 3. Agents, skill, and extension
 
 - The agents in `agents/*.md` are omp task-agent files: YAML frontmatter (`name`, `description`, `tools`, a model role in `model`, an optional `output` schema in JSON Type Definition) and a Korean body. `runners::agent_docs(root)` parses all of them (`AgentDoc::model` holds the default model selectors), and `AgentDoc::instructions()` returns the body with a closing section that asks for the output schema. Map omp tool names to the harness's own and drop tools it lacks.
-- The skill `skills/contest-harness` is a plain Agent Skills directory. Link it where the harness looks for skills.
+- Each folder under `skills/` with a `SKILL.md` (`contest-harness`, `suno-download`) is a plain Agent Skills directory; `runners::skill_names(root)` lists them. Link each where the harness looks for skills.
 - Use `runners::link` and `runners::write_file`: they are idempotent and refuse to overwrite a real file. Remove agent files your previous install wrote that no longer exist in `agents/`.
 - An extension package for the harness (commands like `/contest`) goes next to the adapter. It must get every value from `ach ... --json` and must not add the persona.
 
@@ -80,7 +77,6 @@ In `src/runners/mod.rs`, add `pub mod <name>;` and append `&<name>::<Struct>` to
   - `runner_args` are passed unchanged and in order;
   - the system-prompt addition appears only when `system_append` is set;
   - the one-shot command differs from the interactive one;
-  - `preset_file()` refuses when `presets()` is `false`.
 - Add a test with the exact interactive and one-shot command lines for a full and a bare `Spec`, like `omp_commands`.
 - If `install` writes files, test it against a scratch home directory: a second run changes nothing, and a stale agent file is removed.
 - If you implement `apply_agent_models`, keep the merge in a pure function and test it without the harness CLI, like `merge_overrides` in [tests/setup.rs](tests/setup.rs): named agents are set or removed, every other entry stays.

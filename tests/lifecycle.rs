@@ -234,7 +234,6 @@ fn route_appends_missing_ignores_and_headless_session_files_stay_out_of_git() {
 
     // What launch and a headless session write must not dirty the tree.
     fs::write(target.join(".harness/launch-prompt.md"), "prompt").unwrap();
-    fs::write(target.join(".harness/omp-preset.yml"), "preset").unwrap();
     let handle = Headless
         .open(&Open {
             cwd: target.clone(),
@@ -554,7 +553,7 @@ fn launch_dry_run_writes_nothing_and_shows_the_session_marker() {
     let (cfg, mut e) = routed(&root, "manual-dry", "Dry-Run");
     let target = cfg.contests_root().join("Dry-Run");
     let before = git(&target, &["status", "--porcelain", "--ignored"]);
-    let result = launch::launch(&mut e, &cfg, None, true).unwrap();
+    let result = launch::launch(&mut e, &cfg, true).unwrap();
     assert!(result["command"].as_str().unwrap().contains("env ACH_SESSION=manual-dry "), "{result}");
     assert!(!result["prompt_text"].as_str().unwrap_or_default().is_empty());
     assert_eq!(result["warnings"], json!([]));
@@ -570,7 +569,7 @@ fn launched_session_carries_its_contest_id_and_the_main_session_does_not() {
     let root = temp_dir("session-env");
     let (cfg, mut e) = routed(&root, "manual-env", "Env-Contest");
     let target = cfg.contests_root().join("Env-Contest");
-    let result = launch::launch(&mut e, &cfg, None, false).unwrap();
+    let result = launch::launch(&mut e, &cfg, false).unwrap();
     assert_eq!(e.state, "running");
     let log = target.join(".harness/session.log");
     let mut text = String::new();

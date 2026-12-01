@@ -1,6 +1,6 @@
 """`python3 -m controllers queue`: launch only the queued routed contests within capacity.
 
-Every cycle reloads `data/queue-master/queue.json` and `preset.json`, rereads the core
+Every cycle reloads `data/queue-master/queue.json`, rereads the core
 `new_work_frozen` setting and the registry, and starts at most what capacity allows. It only ever
 launches `routed` contests named in the queue; it never restarts, resumes or recovers existing
 work (that is `ach recover`, an explicit operator action). While new work is frozen nothing is
@@ -16,7 +16,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from . import archive, briefs, preset
+from . import archive, briefs
 from .common import (Ach, AchError, Alerts, EventLog, atomic_write_json, deadline_band, error_code,
                      parse_time, read_json, serve, utcnow)
 
@@ -115,7 +115,7 @@ class QueueController:
                 checked.add(contest_id)
                 continue
             try:
-                outcome = self.launch(entry, queue, window, band)
+                outcome = self.launch(entry, window, band)
             except ERRORS as error:
                 self.alerts.raise_(contest_id, 'contest_error', [error_code(error)], band)
                 continue
@@ -141,7 +141,7 @@ class QueueController:
             atomic_write_json(path, snapshot)
         self.log.emit('checkpoint', **snapshot)
 
-    def launch(self, entry, queue, window, band):
+    def launch(self, entry, window, band):
         """'stop' ends this cycle's launches (capacity full or launch unverified), else 'next'."""
         contest_id = entry['id']
         folder = Path(entry.get('folder') or '')
@@ -159,18 +159,17 @@ class QueueController:
         if self.frozen():
             self.alerts.raise_('*', 'new_work_frozen', ['pending'])
             return 'stop'
-        name = self.preset_for(entry, queue)
         if self.dry_run:
-            self.log.emit('would_launch', contest_id=contest_id, preset=name)
+            self.log.emit('would_launch', contest_id=contest_id)
             return 'next'
         try:
-            result = self.ach.json('launch', contest_id, '--preset', name)
+            result = self.ach.json('launch', contest_id)
         except ERRORS as error:
             # Whether a session started is unknown: never retry blindly in the same cycle.
             self.alerts.raise_(contest_id, 'launch_unverified', [error_code(error)], band)
             return 'stop'
         self.log.emit('launched', contest_id=contest_id, handle=result.get('handle'),
-                      workspace_id=result.get('workspace_id'), preset=result.get('preset'))
+                      workspace_id=result.get('workspace_id'))
         # A note for a later archive update, when the operator enabled it. The launch stands whatever
         # becomes of the note: it is never a reason to launch again.
         noted = archive.enqueue(self.ach, contest_id, 'assignment')
@@ -182,18 +181,6 @@ class QueueController:
             return 'next'
         self.log.emit('handoff', contest_id=contest_id, accepted=self.handoff(handle))
         return 'next'
-
-    def preset_for(self, entry, queue):
-        settings = read_json(self.state / 'preset.json', {}) or {}
-        if entry.get('type') == 'video':
-            name = settings.get('video') or queue['preset']
-        else:
-            name = settings.get('non_video') or queue.get('preset_non_video') or queue['preset']
-        if name == 'auto':
-            name = preset.pick(self.ach, settings)
-        if not isinstance(name, str) or not preset.NAME.fullmatch(name):
-            raise ValueError('invalid preset name')
-        return name
 
     def handoff(self, handle):
         overrides = briefs.load_overrides(self.home)

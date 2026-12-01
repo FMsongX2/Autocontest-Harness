@@ -1,6 +1,6 @@
 //! `data/config.json` laid over built-in defaults. Map-valued keys (per-level tables, runner args,
-//! persona) are merged key by key, so a config that only sets `{"preset_by_level": {"5": null}}`
-//! keeps the defaults for the other levels.
+//! persona) are merged key by key, so a config that only sets `{"runner_args": {"omp": []}}`
+//! keeps the default args of the other runners.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,8 +13,7 @@ use crate::error::{Error, Result};
 use crate::registry::LEVELS;
 use crate::{paths, runners, schedule, workspaces};
 
-const MERGED_KEYS: &[&str] =
-    &["preset_by_level", "model_by_level", "runner_args", "persona", "schedule", "agent_models", "delegation"];
+const MERGED_KEYS: &[&str] = &["model_by_level", "runner_args", "persona", "schedule", "agent_models", "delegation"];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,7 +71,6 @@ pub struct Config {
     pub orca_repo_path: Option<String>,
     pub runner: String,
     pub workspace: String,
-    pub preset_by_level: BTreeMap<u8, Option<String>>,
     pub model_by_level: BTreeMap<u8, String>,
     pub runner_args: BTreeMap<String, Vec<String>>,
     /// The window: how many contests may be in progress at once. It is the only limit on starting
@@ -110,7 +108,6 @@ pub fn defaults() -> Value {
         "orca_repo_path": null,
         "runner": "omp",
         "workspace": "orca",
-        "preset_by_level": {"1": null, "2": null, "3": null, "4": null, "5": null},
         "model_by_level": {},
         "runner_args": {"omp": [], "claude": ["--permission-mode", "auto"]},
         "max_running": 6,
@@ -281,14 +278,8 @@ pub fn validate(config: &Config) -> Result<()> {
             bail!("delegation.contest_ids에는 유효한 하네스 id만 쓴다");
         }
     }
-    let levels = [
-        ("preset_by_level", config.preset_by_level.keys().copied().collect::<Vec<_>>()),
-        ("model_by_level", config.model_by_level.keys().copied().collect()),
-    ];
-    for (key, keys) in levels {
-        if let Some(bad) = keys.iter().find(|l| !LEVELS.contains(l)) {
-            bail!("{key}의 키는 레벨 1~5만 쓴다: {bad}");
-        }
+    if let Some(bad) = config.model_by_level.keys().find(|l| !LEVELS.contains(l)) {
+        bail!("model_by_level의 키는 레벨 1~5만 쓴다: {bad}");
     }
     let gb = [("ram_reserve_gb", config.ram_reserve_gb)];
     for (key, value) in gb {

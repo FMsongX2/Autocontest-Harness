@@ -64,7 +64,7 @@ struct Stubs {
     home: PathBuf,
 }
 
-/// Stub `omp`/`orca` first on PATH, a temporary `HOME` (omp sessions and presets) and `ACH_HOME`
+/// Stub `omp`/`orca` first on PATH, a temporary `HOME` (omp sessions) and `ACH_HOME`
 /// (registry and prompts). Set once, before any test reads the environment.
 static STUBS: LazyLock<Stubs> = LazyLock::new(|| {
     let dir = std::env::temp_dir().join(format!("harness-session-stubs-{}", std::process::id()));
@@ -78,7 +78,6 @@ static STUBS: LazyLock<Stubs> = LazyLock::new(|| {
     let home = dir.join("home");
     let agent = home.join(".omp/agent");
     fs::create_dir_all(agent.join("sessions")).unwrap();
-    fs::write(agent.join("config.yml"), "modelPresets:\n  Fast:\n    modelRoles:\n      default: stub/fast\n").unwrap();
     let ach_home = dir.join("ach-home");
     let prompts = ach_home.join("harness/prompts");
     fs::create_dir_all(&prompts).unwrap();
@@ -207,7 +206,7 @@ fn orca_log(stubs: &Stubs) -> String {
 }
 
 #[test]
-fn restart_restores_the_conversation_with_the_session_environment_preset_and_runner_args() {
+fn restart_restores_the_conversation_with_the_session_environment_model_and_runner_args() {
     let (stubs, _serial) = setup();
     let folder = temp_dir("restart");
     omp_session(stubs, "-restart-project", UUID_A, &folder);
@@ -221,7 +220,8 @@ fn restart_restores_the_conversation_with_the_session_environment_preset_and_run
         json!({"workspace": "headless", "workspace_id": null, "runner": "omp", "handle": old, "custom": "kept"}),
     );
 
-    let out = lifecycle::restart("manual-restart", &config(json!({})), Some("Fast"), None, false).unwrap();
+    let cfg = config(json!({"model_by_level": {"2": "stub/fast"}}));
+    let out = lifecycle::restart("manual-restart", &cfg, None, false).unwrap();
     assert_eq!(out["mode"], "restore", "{out}");
     assert_eq!(out["session_id"], UUID_A);
     assert_eq!(out["restore_source"], "discovered");
@@ -236,12 +236,8 @@ fn restart_restores_the_conversation_with_the_session_environment_preset_and_run
     assert_eq!(argv[restore_at + 1], UUID_A);
     assert!(argv.windows(2).any(|w| w == ["--approval-mode", "yolo"]), "runner args: {argv:?}");
     assert!(argv.contains(&"-p"), "headless sessions run one-shot: {argv:?}");
-    let config_at = argv.iter().position(|a| *a == "--config").expect("preset overlay");
-    assert!(fs::read_to_string(argv[config_at + 1]).unwrap().contains("stub/fast"));
-    assert!(
-        argv.windows(2).any(|w| w == ["--model", "stub/fast"]),
-        "a restored session switches to the new preset's default model: {argv:?}"
-    );
+    assert!(!argv.contains(&"--config"), "no per-run config overlay: {argv:?}");
+    assert!(argv.windows(2).any(|w| w == ["--model", "stub/fast"]), "the level's model: {argv:?}");
     assert!(!argv.iter().any(|a| a.contains("다시 열었다")), "omp --restore takes no prompt: {argv:?}");
     assert!(out["warnings"].to_string().contains("메시지를 받지 않는다"), "{out}");
 
@@ -251,7 +247,6 @@ fn restart_restores_the_conversation_with_the_session_environment_preset_and_run
     let session = after.session.unwrap();
     assert_eq!(session["handle"], out["handle"]);
     assert_eq!(session["session_id"], UUID_A);
-    assert_eq!(session["preset"], "Fast");
     assert_eq!(session["restarts"], 1);
     assert_eq!(session["runner"], "omp");
     assert_eq!(session["custom"], "kept", "unknown session fields survive");
@@ -270,9 +265,9 @@ fn restart_without_one_clear_record_changes_nothing() {
     let before = stored("manual-ambiguous", "awaiting_approval", &folder, session.clone());
     let cfg = config(json!({}));
 
-    let err = lifecycle::restart("manual-ambiguous", &cfg, None, None, false).unwrap_err();
+    let err = lifecycle::restart("manual-ambiguous", &cfg, None, false).unwrap_err();
     assert!(err.0.contains("2개"), "{err}");
-    let err = lifecycle::restart("manual-ambiguous", &cfg, None, Some("../../etc/passwd"), false).unwrap_err();
+    let err = lifecycle::restart("manual-ambiguous", &cfg, Some("../../etc/passwd"), false).unwrap_err();
     assert!(err.0.contains("UUID"), "{err}");
     assert_eq!(Headless.is_open(&old).unwrap(), Some(true), "a refused restart leaves the session running");
     let after = current("manual-ambiguous");
@@ -282,7 +277,7 @@ fn restart_without_one_clear_record_changes_nothing() {
     // No saved conversation at all: a restart never starts over silently.
     let empty = temp_dir("no-record");
     stored("manual-norecord", "running", &empty, json!({"workspace": "headless", "runner": "omp", "handle": null}));
-    let err = lifecycle::restart("manual-norecord", &cfg, None, None, false).unwrap_err();
+    let err = lifecycle::restart("manual-norecord", &cfg, None, false).unwrap_err();
     assert!(err.0.contains("기록이 없다"), "{err}");
     assert!(!empty.join(".harness/omp-calls.log").exists());
     let _ = Headless.close(&old);
@@ -297,7 +292,7 @@ fn resume_checks_capacity_before_touching_the_session() {
     let before = stored("manual-full", "followup_pending", &folder, session.clone());
     let cfg = config(json!({"max_running": 0}));
 
-    let err = lifecycle::resume("manual-full", &cfg, None, None, false).unwrap_err();
+    let err = lifecycle::resume("manual-full", &cfg, None, false).unwrap_err();
     assert!(err.0.contains("창(max_running 0)"), "{err}");
     assert_eq!(Headless.is_open(&old).unwrap(), Some(true));
     let after = current("manual-full");
@@ -321,7 +316,7 @@ fn session_close_refuses_stale_expectations_and_its_own_session() {
     // SAFETY: tests of this binary run one at a time (setup's lock).
     unsafe { std::env::set_var("ACH_SESSION", "manual-stale") };
     let inside = lifecycle::close_idle("manual-stale", "submitted", n, false);
-    let restart_inside = lifecycle::restart("manual-stale", &config(json!({})), None, None, false);
+    let restart_inside = lifecycle::restart("manual-stale", &config(json!({})), None, false);
     unsafe { std::env::remove_var("ACH_SESSION") };
     assert!(inside.unwrap_err().0.contains("ACH_SESSION"));
     assert!(restart_inside.unwrap_err().0.contains("ACH_SESSION"));
@@ -386,7 +381,7 @@ fn a_stale_handle_with_a_live_replacement_terminal_is_neither_reopened_nor_remov
     let running = stored("manual-replaced", "running", &folder, session.clone());
     let cfg = config(json!({"workspace": "orca"}));
 
-    let err = lifecycle::restart("manual-replaced", &cfg, None, None, false).unwrap_err();
+    let err = lifecycle::restart("manual-replaced", &cfg, None, false).unwrap_err();
     assert!(err.0.contains("term-new") && !err.0.contains("term-other-ws"), "{err}");
     let after = current("manual-replaced");
     assert_eq!((after.state.as_str(), after.history.len()), ("running", running.history.len()));

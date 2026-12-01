@@ -37,9 +37,9 @@ struct Cli {
 enum Command {
     /// Machine-readable CLI/controller contract.
     Contract,
-    /// Run a managed controller or its brief/preset maintenance command.
+    /// Run a managed controller or its brief maintenance command.
     Controller {
-        #[arg(value_parser = ["approve", "queue", "briefs", "preset"])]
+        #[arg(value_parser = ["approve", "queue", "briefs"])]
         mode: String,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -179,9 +179,6 @@ enum Command {
     /// Start the contest session.
     Launch {
         id: String,
-        /// omp modelPresets name (omp runner only).
-        #[arg(long)]
-        preset: Option<String>,
         #[arg(long)]
         dry_run: bool,
         /// Launch even when the level or memory limit is reached.
@@ -192,8 +189,6 @@ enum Command {
     Restart {
         id: String,
         #[arg(long)]
-        preset: Option<String>,
-        #[arg(long)]
         restore: Option<String>,
         #[arg(long)]
         dry_run: bool,
@@ -201,8 +196,6 @@ enum Command {
     /// Resume submitted or follow-up work, checking capacity and restoring a real session.
     Resume {
         id: String,
-        #[arg(long)]
-        preset: Option<String>,
         #[arg(long)]
         restore: Option<String>,
         #[arg(long)]
@@ -938,11 +931,11 @@ fn run(cli: &Cli) -> Result<u8> {
             emit(json_mode, &summary, Some(text))?;
             Ok(0)
         }
-        Command::Launch { id, preset, dry_run, force } => {
+        Command::Launch { id, dry_run, force } => {
             let cfg = config::load()?;
             let result = if *dry_run {
                 let mut copy = registry::read(|reg| Ok(reg.get(id)?.clone()))?;
-                launch::launch(&mut copy, &cfg, preset.as_deref(), true)?
+                launch::launch(&mut copy, &cfg, true)?
             } else {
                 // One launch at a time: the capacity seen here stays true until this one is stored.
                 let _guard = registry::launch_guard()?;
@@ -957,7 +950,7 @@ fn run(cli: &Cli) -> Result<u8> {
                         )));
                     }
                 }
-                launch_stored(&base, &cfg, preset.as_deref())?
+                launch_stored(&base, &cfg)?
             };
             let mut text = format!("실행 명령: {}\n세션: {}", shown(&result["command"]), shown(&result["handle"]));
             if let Some(prompt) = result["prompt_text"].as_str() {
@@ -967,13 +960,13 @@ fn run(cli: &Cli) -> Result<u8> {
             emit(json_mode, &result, Some(text))?;
             Ok(0)
         }
-        Command::Restart { id, preset, restore, dry_run } => {
-            let result = lifecycle::restart(id, &config::load()?, preset.as_deref(), restore.as_deref(), *dry_run)?;
+        Command::Restart { id, restore, dry_run } => {
+            let result = lifecycle::restart(id, &config::load()?, restore.as_deref(), *dry_run)?;
             emit(json_mode, &result, None)?;
             Ok(0)
         }
-        Command::Resume { id, preset, restore, dry_run } => {
-            let result = lifecycle::resume(id, &config::load()?, preset.as_deref(), restore.as_deref(), *dry_run)?;
+        Command::Resume { id, restore, dry_run } => {
+            let result = lifecycle::resume(id, &config::load()?, restore.as_deref(), *dry_run)?;
             emit(json_mode, &result, None)?;
             Ok(0)
         }
@@ -1822,7 +1815,7 @@ fn tick(json_mode: bool, auto_launch: bool, no_collect: bool) -> Result<u8> {
             } else {
                 Ok(base)
             }
-            .and_then(|routed| launch_stored(&routed, &cfg, None));
+            .and_then(|routed| launch_stored(&routed, &cfg));
             match attempt {
                 Ok(mut result) => {
                     result["id"] = json!(id);
@@ -1926,9 +1919,9 @@ fn route_stored(
 /// Launch `base` on a copy without the registry lock and store the result. When the launch fails
 /// but left a session record behind (a workspace it created), that record alone is stored so a
 /// retry reuses it instead of creating another.
-fn launch_stored(base: &Entry, cfg: &config::Config, preset: Option<&str>) -> Result<Value> {
+fn launch_stored(base: &Entry, cfg: &config::Config) -> Result<Value> {
     let mut work = base.clone();
-    match launch::launch(&mut work, cfg, preset, false) {
+    match launch::launch(&mut work, cfg, false) {
         Ok(result) => {
             registry::write(|reg| registry::merge_work(reg.get_mut(&base.id)?, base, work))
                 .map_err(|err| Error(format!("{err} (세션은 이미 떴다: {})", shown(&result["handle"]))))?;

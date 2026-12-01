@@ -1,5 +1,5 @@
-//! Reopen and close contest sessions after `ach launch`: `restart` (same work, new process: a preset
-//! change or a crashed session), `resume` (a submitted contest's follow-up stage) and `close_idle`
+//! Reopen and close contest sessions after `ach launch`: `restart` (same work, new process: a
+//! crashed or stuck session), `resume` (a submitted contest's follow-up stage) and `close_idle`
 //! (stop a session that waits with nothing to do). Contract: `docs/CONTRACT.md`.
 //!
 //! Every operation runs under the launch guard, so restarts, resumes, closes and launches never
@@ -36,7 +36,7 @@ pub const CLOSE_ATTEMPTS: usize = 3;
 const CLOSE_RETRY_PAUSE: Duration = Duration::from_secs(1);
 
 /// The turn a restarted session gets after its conversation is restored.
-pub const RESTART_MESSAGE: &str = "하네스가 이 세션을 다시 열었다(모델 프리셋 변경이나 세션 재시작). 끊긴 작업이 있으면 마무리하고, 하네스 실행 지시와 .harness 기록대로 이어서 진행해.";
+pub const RESTART_MESSAGE: &str = "하네스가 이 세션을 다시 열었다(세션 재시작). 끊긴 작업이 있으면 마무리하고, 하네스 실행 지시와 .harness 기록대로 이어서 진행해.";
 /// The turn a resumed session gets after its conversation is restored.
 pub const RESUME_MESSAGE: &str = "제출 뒤 후속 단계로 이 세션을 다시 열었다. 하네스 실행 지시, .harness 기록, 공모전 공지를 다시 확인하고 후속 작업을 이어서 진행해.";
 /// The first turn of a resumed contest that has no saved conversation.
@@ -165,7 +165,6 @@ struct Plan {
     workspace: &'static dyn Workspace,
     workspace_id: Option<String>,
     folder: PathBuf,
-    preset: Option<String>,
     restore: Option<(String, &'static str)>,
     argv: Vec<String>,
     warnings: Vec<String>,
@@ -175,7 +174,6 @@ fn plan(
     entry: &Entry,
     config: &Config,
     action: Action,
-    preset: Option<&str>,
     restore: Option<&str>,
     message: Option<&str>,
     dry_run: bool,
@@ -221,16 +219,9 @@ fn plan(
     }
     warnings.extend(problems);
 
-    // `--preset` picks a new one; otherwise the preset recorded at launch stays (older records
-    // without the field fall back to `preset_by_level`, as the launch did).
-    let preset = match (preset, entry.session.as_ref().and_then(|s| s.get("preset"))) {
-        (Some(p), _) => launch::pick_preset(runner, config, level, Some(p))?,
-        (None, Some(recorded)) if runner.presets() => recorded.as_str().filter(|p| !p.is_empty()).map(str::to_string),
-        (None, _) => launch::pick_preset(runner, config, level, None)?,
-    };
     let restore = resolve_restore(runner, entry, &folder, restore, action == Action::Resume, &mut warnings)?;
     let first = if restore.is_some() { launch::FIRST_MESSAGE } else { FRESH_RESUME_MESSAGE };
-    let mut spec = launch::contest_spec(runner, config, level, &folder, preset.as_deref(), first, dry_run)?;
+    let mut spec = launch::contest_spec(runner, config, level, &folder, first);
     let argv = match &restore {
         Some((id, _)) => {
             let message = match (action, message) {
@@ -264,16 +255,7 @@ fn plan(
         Some(id) if dry_run || workspace.workspace_exists(&id)? => Some(id),
         _ => None,
     };
-    Ok(Plan {
-        runner,
-        workspace,
-        workspace_id,
-        folder,
-        preset,
-        restore,
-        argv: session_env(Some(&entry.id), argv),
-        warnings,
-    })
+    Ok(Plan { runner, workspace, workspace_id, folder, restore, argv: session_env(Some(&entry.id), argv), warnings })
 }
 
 /// Measures capacity for the running sessions per level ([`budget::capacity`] outside tests).
@@ -312,7 +294,6 @@ fn result(entry: &Entry, action: Action, plan: &Plan, dry_run: bool) -> Value {
         "runner": plan.runner.name(),
         "workspace": plan.workspace.name(),
         "workspace_id": plan.workspace_id,
-        "preset": plan.preset,
         "closed_handle": session_field(entry, "handle"),
         "handle": null,
         "command": shell_command(&plan.folder, &plan.argv),
@@ -352,12 +333,11 @@ fn reopen(
     id: &str,
     config: &Config,
     action: Action,
-    preset: Option<&str>,
     restore: Option<&str>,
     dry_run: bool,
     observe: CapacityObserver<'_>,
 ) -> Result<Value> {
-    reopen_with(id, config, action, preset, restore, dry_run, observe, Recovery::default())
+    reopen_with(id, config, action, restore, dry_run, observe, Recovery::default())
 }
 
 /// What a checkpoint recovery (`runtime::recover`) adds to a restart: it already holds the launch
@@ -376,15 +356,13 @@ pub(crate) struct Recovery<'a> {
 /// [`restart`] for `runtime::recover`: same close-then-open sequence and stale-handle protection,
 /// with the caller's guard, expected entry and recovery message. Never fresh, never a resume.
 pub(crate) fn restart_for_recovery(id: &str, config: &Config, dry_run: bool, recovery: Recovery<'_>) -> Result<Value> {
-    reopen_with(id, config, Action::Restart, None, None, dry_run, &budget::capacity, recovery)
+    reopen_with(id, config, Action::Restart, None, dry_run, &budget::capacity, recovery)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn reopen_with(
     id: &str,
     config: &Config,
     action: Action,
-    preset: Option<&str>,
     restore: Option<&str>,
     dry_run: bool,
     observe: CapacityObserver<'_>,
@@ -412,7 +390,7 @@ fn reopen_with(
     if action == Action::Resume {
         check_capacity(&base, config, &running, observe)?;
     }
-    let plan = plan(&base, config, action, preset, restore, recovery.message, dry_run)?;
+    let plan = plan(&base, config, action, restore, recovery.message, dry_run)?;
     let mut out = result(&base, action, &plan, dry_run);
     if dry_run {
         return Ok(out);
@@ -483,7 +461,6 @@ fn reopen_with(
         session.remove("pending");
         session.remove("last_error");
         session.insert("handle".into(), json!(handle));
-        session.insert("preset".into(), json!(plan.preset));
         if let Some((sid, source)) = &plan.restore {
             session.insert("session_id".into(), json!(sid));
             session.insert("restore_source".into(), json!(source));
@@ -503,7 +480,6 @@ fn reopen_with(
             let note = json!({
                 "runner": plan.runner.name(),
                 "workspace": plan.workspace.name(),
-                "preset": plan.preset,
                 "handle": handle,
                 "session_id": plan.restore.as_ref().map(|(sid, _)| sid),
                 "mode": if plan.restore.is_some() { "restore" } else { "fresh" },
@@ -531,19 +507,19 @@ fn reopen_with(
     }
 }
 
-/// `ach restart <id> [--preset P] [--restore UUID] [--dry-run]`: reopen the session of a contest in
+/// `ach restart <id> [--restore UUID] [--dry-run]`: reopen the session of a contest in
 /// `running`, `awaiting_approval` or `plan_review` with its saved conversation. The state and the work
 /// revision stay; no history item is added (the session record keeps `restarts` and `reopened_at`).
-pub fn restart(id: &str, config: &Config, preset: Option<&str>, restore: Option<&str>, dry_run: bool) -> Result<Value> {
-    reopen(id, config, Action::Restart, preset, restore, dry_run, &budget::capacity)
+pub fn restart(id: &str, config: &Config, restore: Option<&str>, dry_run: bool) -> Result<Value> {
+    reopen(id, config, Action::Restart, restore, dry_run, &budget::capacity)
 }
 
-/// `ach resume <id> [--preset P] [--restore UUID] [--dry-run]`: reopen a `submitted` or
+/// `ach resume <id> [--restore UUID] [--dry-run]`: reopen a `submitted` or
 /// `followup_pending` contest for its follow-up stage and move it to `running` once the session is
 /// open. Needs a free session slot. Without a saved conversation it starts fresh from the launch
 /// instructions and the folder's results.
-pub fn resume(id: &str, config: &Config, preset: Option<&str>, restore: Option<&str>, dry_run: bool) -> Result<Value> {
-    reopen(id, config, Action::Resume, preset, restore, dry_run, &budget::capacity)
+pub fn resume(id: &str, config: &Config, restore: Option<&str>, dry_run: bool) -> Result<Value> {
+    reopen(id, config, Action::Resume, restore, dry_run, &budget::capacity)
 }
 
 /// `ach session-close <id> --expected-state S --expected-history N [--dry-run]`: stop the waiting
@@ -551,7 +527,7 @@ pub fn resume(id: &str, config: &Config, preset: Option<&str>, restore: Option<&
 /// length are compared under the registry lock at the moment of closing, so a contest that moved on
 /// is never closed. The handle and workspace are cleared only once the close is confirmed; a
 /// failure is recorded (`close_attempts`, `close_error`) and the command can be run again. The
-/// runner, preset and saved conversation id stay for a later `resume`.
+/// runner and saved conversation id stay for a later `resume`.
 pub fn close_idle(id: &str, expected_state: &str, expected_history: usize, dry_run: bool) -> Result<Value> {
     if !CLOSE_STATES.contains(&expected_state) {
         crate::bail!("session-close는 {} 상태만 닫는다(--expected-state {expected_state})", CLOSE_STATES.join("·"));
@@ -818,9 +794,9 @@ exec sleep 30
     fn resume_opens_the_restored_session_before_moving_to_running() {
         let Some(env) = isolated("resume_opens_the_restored_session_before_moving_to_running") else { return };
         let session = json!({"workspace": "headless", "workspace_id": null, "runner": "omp", "handle": null,
-            "session_id": UUID, "preset": null});
+            "session_id": UUID});
         let (before, folder) = stored(&env, "manual-unit-resume", "submitted", session);
-        let out = reopen("manual-unit-resume", &config(), Action::Resume, None, None, false, &roomy).unwrap();
+        let out = reopen("manual-unit-resume", &config(), Action::Resume, None, false, &roomy).unwrap();
         assert_eq!(
             (out["mode"].as_str(), out["restore_source"].as_str()),
             (Some("restore"), Some("recorded")),
@@ -831,7 +807,6 @@ exec sleep 30
         assert!(log.contains("session=manual-unit-resume"), "the session keeps ACH_SESSION: {log}");
         assert!(argv.windows(2).any(|w| w[0] == "--restore" && w[1] == UUID), "{argv:?}");
         assert!(argv.windows(2).any(|w| w[0] == "--approval-mode" && w[1] == "yolo"), "{argv:?}");
-        assert!(!argv.iter().any(|a| a == "--config"), "the recorded preset (none) stays: {argv:?}");
 
         let after = current("manual-unit-resume");
         assert_eq!(after.state, "running");
@@ -856,13 +831,13 @@ exec sleep 30
             "followup_pending",
             json!({"workspace": "headless", "runner": "omp", "handle": null}),
         );
-        let dry = reopen("manual-unit-fresh", &config(), Action::Resume, None, None, true, &roomy).unwrap();
+        let dry = reopen("manual-unit-fresh", &config(), Action::Resume, None, true, &roomy).unwrap();
         assert_eq!(dry["mode"], "fresh");
         assert!(!dry["warnings"].as_array().unwrap().is_empty(), "starting over is reported: {dry}");
         assert!(!folder.join(".harness").exists(), "a dry run writes nothing");
         assert_eq!(current("manual-unit-fresh").state, "followup_pending");
 
-        let out = reopen("manual-unit-fresh", &config(), Action::Resume, None, None, false, &roomy).unwrap();
+        let out = reopen("manual-unit-fresh", &config(), Action::Resume, None, false, &roomy).unwrap();
         assert!(folder.join(".harness/launch-prompt.md").is_file());
         let argv = omp_args(&folder);
         assert!(!argv.iter().any(|a| a == "--restore"));
@@ -878,7 +853,7 @@ exec sleep 30
         let (before, folder) = stored(&env, "manual-unit-full", "followup_pending", session.clone());
         let mut full = config();
         full.max_running = 0;
-        let err = reopen("manual-unit-full", &full, Action::Resume, None, None, false, &roomy).unwrap_err();
+        let err = reopen("manual-unit-full", &full, Action::Resume, None, false, &roomy).unwrap_err();
         assert!(err.0.contains("max_running 0"), "{err}");
         let after = current("manual-unit-full");
         assert_eq!((after.state.as_str(), after.history.len()), ("followup_pending", before.history.len()));

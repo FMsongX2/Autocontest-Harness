@@ -33,8 +33,6 @@ pub struct Spec {
     pub system_append: Option<PathBuf>,
     /// Model id or alias (`model_by_level`); `None` keeps the harness default.
     pub model: Option<String>,
-    /// The file [`Runner::preset_file`] wrote for this run (adapters with presets only).
-    pub preset_file: Option<PathBuf>,
     /// `runner_args.<name>` from the config, passed through unchanged and in order.
     pub extra_args: Vec<String>,
 }
@@ -51,15 +49,6 @@ pub trait Runner: Sync {
     /// Whether the harness agents can run as subagents. Without them, `ach launch` tells the
     /// session to run subagent steps one by one itself.
     fn subagents(&self) -> bool;
-    /// Whether the harness has named model presets (`preset_by_level`, `ach launch --preset`).
-    fn presets(&self) -> bool {
-        false
-    }
-    /// Write the per-run file for preset `name` under `dir` (the contest's `.harness/`, named
-    /// `<runner>-preset.<ext>`) and return its path; it reaches the command as `Spec::preset_file`.
-    fn preset_file(&self, name: &str, _dir: &Path) -> Result<PathBuf> {
-        crate::bail!("러너 {}는 프리셋을 지원하지 않는다(프리셋 {name}). model_by_level을 쓴다", self.name())
-    }
     /// The agent id Orca uses for this harness (`orca automations create --provider`), when Orca
     /// can start it; needed for `schedule.scheduler = "orca"`.
     fn orca_agent(&self) -> Option<&'static str> {
@@ -76,7 +65,7 @@ pub trait Runner: Sync {
         None
     }
     /// A command that reopens saved session `session_id` (a UUID, see [`valid_session_id`]) in
-    /// `spec.cwd` with the spec's preset, model, system addition and `runner_args`, then sends
+    /// `spec.cwd` with the spec's model, system addition and `runner_args`, then sends
     /// `message` as the next turn. `interactive` is false for workspaces without a TTY. Adapters that
     /// cannot restore refuse; the harness never falls back to a fresh session silently.
     fn restore(&self, _spec: &Spec, session_id: &str, _message: &str, _interactive: bool) -> Result<Vec<String>> {
@@ -87,8 +76,8 @@ pub trait Runner: Sync {
     fn restore_delivers_message(&self) -> bool {
         true
     }
-    /// Install the agents (`agents/*.md`, converted if the harness uses another format), the skill
-    /// (`skills/contest-harness`) and, where supported, the extension package from `root`. Must be
+    /// Install the agents (`agents/*.md`, converted if the harness uses another format), the skills
+    /// (every folder under `skills/`) and, where supported, the extension package from `root`. Must be
     /// idempotent. Returns one human-readable line per action.
     fn install(&self, root: &Path) -> Result<Vec<String>>;
     /// Whether `install` has been done for the checkout at `root` (`ach doctor`). `None` when
@@ -322,6 +311,19 @@ pub fn agent_docs(root: &Path) -> Result<Vec<AgentDoc>> {
                 .map_err(|e| crate::error::Error(format!("{}: {e}", p.display())))
         })
         .collect()
+}
+
+/// Every skill folder name under `root/skills` (a folder with a `SKILL.md`), sorted.
+pub fn skill_names(root: &Path) -> Result<Vec<String>> {
+    let dir = root.join("skills");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .map_err(|e| crate::error::Error(format!("{}: {e}", dir.display())))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.join("SKILL.md").is_file())
+        .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_string))
+        .collect();
+    names.sort();
+    Ok(names)
 }
 
 /// Run a harness CLI during install and fail with its output.

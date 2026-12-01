@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::{AgentDoc, Runner, Spec, agent_docs, link, prompt_text, system_text, write_file};
+use super::{AgentDoc, Runner, Spec, agent_docs, link, prompt_text, skill_names, system_text, write_file};
 use crate::error::Result;
 use crate::paths;
 
@@ -156,7 +156,11 @@ fn agents_dir(home: &Path) -> PathBuf {
     home.join(".claude").join("agents").join("contest-harness")
 }
 
-/// Agents to `<home>/.claude/agents/contest-harness/`, the skill to `<home>/.claude/skills/`.
+fn skills_dir(home: &Path) -> PathBuf {
+    home.join(".claude").join("skills")
+}
+
+/// Agents to `<home>/.claude/agents/contest-harness/`, each skill to `<home>/.claude/skills/<name>`.
 /// A model already chosen in an installed agent file (not `inherit`) is kept, so a re-install does
 /// not undo `apply_agent_models`.
 pub fn install_at(root: &Path, home: &Path) -> Result<Vec<String>> {
@@ -181,15 +185,14 @@ pub fn install_at(root: &Path, home: &Path) -> Result<Vec<String>> {
         let model = std::fs::read_to_string(&path).ok().and_then(|f| read_model(&f)).filter(|m| valid_model(m));
         done.push(write_file(&path, &convert_agent(doc, model.as_deref().unwrap_or(INHERIT)))?);
     }
-    done.push(link(
-        &root.join("skills").join("contest-harness"),
-        &home.join(".claude").join("skills").join("contest-harness"),
-    )?);
+    for skill in skill_names(root)? {
+        done.push(link(&root.join("skills").join(&skill), &skills_dir(home).join(&skill))?);
+    }
     Ok(done)
 }
 
 /// Whether the agent files match `agents/*.md` (their models aside), no other `.md` is left, and
-/// the skill link points into `root`.
+/// every skill link points into `root`.
 pub fn installed_at(root: &Path, home: &Path) -> Option<bool> {
     let dir = agents_dir(home);
     let docs = agent_docs(root).ok()?;
@@ -205,10 +208,11 @@ pub fn installed_at(root: &Path, home: &Path) -> Option<bool> {
             let model = read_model(&file).unwrap_or_default();
             valid_model(&model) && convert_agent(doc, &model) == file
         });
-    let skill = home.join(".claude").join("skills").join("contest-harness");
-    let skill_ok = std::fs::symlink_metadata(&skill).is_ok_and(|m| m.file_type().is_symlink())
-        && std::fs::canonicalize(&skill).ok()
-            == std::fs::canonicalize(root.join("skills").join("contest-harness")).ok();
+    let skill_ok = skill_names(root).ok()?.iter().all(|skill| {
+        let link = skills_dir(home).join(skill);
+        std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink())
+            && std::fs::canonicalize(&link).ok() == std::fs::canonicalize(root.join("skills").join(skill)).ok()
+    });
     Some(agents_ok && skill_ok)
 }
 
