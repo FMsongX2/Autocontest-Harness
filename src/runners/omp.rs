@@ -25,6 +25,10 @@ fn base(spec: &Spec, print: bool) -> Vec<String> {
     }
     if let Some(system) = &spec.system_append {
         argv.extend(["--append-system-prompt".into(), system.display().to_string()]);
+    } else {
+        // --restore accepts no new user prompt. Carry the execution boundary as a system
+        // addition so old conversation instructions cannot revive retired CLI routes.
+        argv.extend(["--append-system-prompt".into(), super::EXECUTION_POLICY.into()]);
     }
     argv.extend(spec.extra_args.iter().cloned());
     argv

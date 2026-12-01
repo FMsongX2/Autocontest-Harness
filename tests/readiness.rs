@@ -72,6 +72,65 @@ fn request(e: &Entry, names: &[&str]) -> Value {
         "artifacts": files(e, names)})
 }
 
+/// Anonymous transport fixture; not evidence of a live model call.
+fn editor_evidence(e: &Entry, model: &str) -> Value {
+    let directory = folder(e).join("proof");
+    fs::create_dir_all(&directory).unwrap();
+    let text = fs::read_to_string(folder(e).join("form.md")).unwrap();
+    let trace = format!(
+        "{}\n{}\n",
+        json!({"type":"message_end","message":{"role":"assistant",
+        "provider":"fixture", "model":model, "stopReason":"stop", "content":[{"type":"text","text":text}]}}),
+        json!({"type":"agent_end"})
+    );
+    for (name, contents) in [
+        ("input.md", text.as_str()),
+        ("prompt.md", "Edit the fixture"),
+        ("candidate.md", text.as_str()),
+        ("stdout.jsonl", trace.as_str()),
+        ("stderr.log", ""),
+    ] {
+        fs::write(directory.join(name), contents).unwrap();
+    }
+    fs::write(
+        directory.join("omp-policy.json"),
+        json!({"retry":{"enabled":false,"modelFallback":false,"usageAwareFallback":false},
+        "contextPromotion":{"enabled":false}})
+        .to_string(),
+    )
+    .unwrap();
+    let mut receipt = json!({"version":1,"stage":"edit","runner":"omp","code":"candidate_generated", "returncode":0,
+        "contest_id":e.id,"revision":registry::revision(e),
+        "requested_model":format!("fixture/{model}"),"observed_models":[format!("fixture/{model}")]});
+    let patterns = &e.gate.as_ref().unwrap()["writing_models"]["edit"];
+    fs::write(directory.join("writing-models.json"), patterns.to_string()).unwrap();
+    receipt["allowed_models"] = patterns.clone();
+    for (name, key) in [
+        ("input.md", "input_sha256"),
+        ("prompt.md", "prompt_sha256"),
+        ("candidate.md", "candidate_sha256"),
+        ("stdout.jsonl", "stdout_sha256"),
+        ("stderr.log", "stderr_sha256"),
+        ("writing-models.json", "model_policy_sha256"),
+    ] {
+        receipt[key] = json!(readiness::sha256_file(&directory.join(name)).unwrap());
+    }
+    fs::write(directory.join("receipt.json"), receipt.to_string()).unwrap();
+    files(
+        e,
+        &[
+            "proof/receipt.json",
+            "proof/writing-models.json",
+            "proof/input.md",
+            "proof/prompt.md",
+            "proof/candidate.md",
+            "proof/stdout.jsonl",
+            "proof/stderr.log",
+            "proof/omp-policy.json",
+        ],
+    )
+}
+
 /// Record a readiness request for `names` as they are now.
 fn record(e: &mut Entry, names: &[&str]) -> harness::error::Result<Value> {
     let raw = request(e, names);
@@ -100,6 +159,76 @@ fn eligible(id: &str) -> Entry {
     transition(&mut e, "awaiting_approval", "t", "").unwrap();
     record(&mut e, &["form.md"]).unwrap();
     e
+}
+
+#[test]
+fn quality_ready_never_clears_required_evidence_or_provider_blocks() {
+    let mut e = eligible("required-evidence");
+    e.gate.as_mut().unwrap()["required_evidence"] = json!(["editor_execution", "required_attestation"]);
+    e.gate.as_mut().unwrap()["writing_models"] = json!({"edit":["fixture/gemini-4-hydrogen"]});
+    let mut raw = request(&e, &["form.md"]);
+    raw["submission_ready"] = json!(false);
+    raw["blockers"] = json!(["Editor provider blocked"]);
+    raw["blocker_details"] = json!([{"index": 0, "owner": "provider_block", "code": "editor_unavailable"}]);
+    readiness::record(&mut e, &raw).unwrap();
+    score(&mut e, "final", 96.0, "ready");
+    let result = status(&e, false).unwrap();
+    assert_eq!(result["latest_final"]["verdict"], "ready");
+    assert_eq!(result["eligible"], false);
+    assert!(result["reasons"].as_array().unwrap().contains(&json!("required_evidence_missing")));
+    assert_eq!(result["blocking_groups"]["provider_block"], json!(["editor_unavailable"]));
+    assert_eq!(result["blocking_groups"]["user_decision"], json!([]));
+    // Even optimistic booleans and an empty blocker list cannot stand in for required proof files.
+    let mut raw = request(&e, &["form.md"]);
+    readiness::record(&mut e, &raw).unwrap();
+    assert_eq!(status(&e, false).unwrap()["eligible"], false);
+    assert!(approve(&mut e, "fixture approval", "user", None).is_err(), "quality ready cannot waive required evidence");
+    fs::write(folder(&e).join("editor-proof.json"), "fixture execution evidence\n").unwrap();
+    fs::write(folder(&e).join("attestation.md"), "fixture required attestation\n").unwrap();
+    raw["evidence"] = json!({"editor_execution": files(&e, &["editor-proof.json"]),
+                             "required_attestation": files(&e, &["attestation.md"])});
+    readiness::record(&mut e, &raw).unwrap();
+    assert!(reasons(&e, false).contains(&"required_execution_unverified".to_string()));
+    raw["evidence"]["editor_execution"] = editor_evidence(&e, "claude-sonnet");
+    readiness::record(&mut e, &raw).unwrap();
+    assert_eq!(status(&e, false).unwrap()["eligible"], false);
+    raw["evidence"]["editor_execution"] = editor_evidence(&e, "gemini-4-hydrogen");
+    readiness::record(&mut e, &raw).unwrap();
+    assert_eq!(status(&e, false).unwrap()["eligible"], true);
+    fs::write(folder(&e).join("proof/candidate.md"), "changed\n").unwrap();
+    assert!(reasons(&e, false).contains(&"required_evidence_changed".to_string()));
+}
+
+#[test]
+fn disclosure_silence_creates_no_gate_but_explicit_notice_requirement_needs_evidence() {
+    let mut e = eligible("disclosure-policy");
+    assert!(readiness::required_ids(e.gate.as_ref().unwrap()).unwrap().is_empty());
+    assert_eq!(status(&e, false).unwrap()["eligible"], true);
+    let mut raw = request(&e, &["form.md"]);
+    raw["blockers"] = json!(["Choose whether to disclose AI use"]);
+    raw["blocker_details"] = json!([{"index":0,"owner":"user_decision","code":"ai_disclosure_choice"}]);
+    assert!(readiness::record(&mut e, &raw).is_err());
+    e.gate.as_mut().unwrap()["required_evidence"] = json!(["ai_disclosure"]);
+    assert!(readiness::required_ids(e.gate.as_ref().unwrap()).is_err());
+    e.gate.as_mut().unwrap()["ai_disclosure"] = json!({"required": true, "source": "Official form, question 4"});
+    assert!(reasons(&e, false).contains(&"required_evidence_missing".to_string()));
+    e.gate.as_mut().unwrap()["ai_disclosure"]["source"] = json!("");
+    assert!(readiness::required_ids(e.gate.as_ref().unwrap()).is_err());
+}
+
+#[test]
+fn blocker_classification_is_validated_and_cannot_smuggle_private_prose() {
+    let mut e = eligible("blocker-shape");
+    let mut raw = request(&e, &["form.md"]);
+    raw["blockers"] = json!(["private contextual detail"]);
+    for detail in [
+        json!({"index": 1, "owner": "agent_action", "code": "missing_file"}),
+        json!({"index": 0, "owner": "owner_name", "code": "missing_file"}),
+        json!({"index": 0, "owner": "provider_block", "code": "private person@example.invalid"}),
+    ] {
+        raw["blocker_details"] = json!([detail]);
+        assert!(readiness::record(&mut e, &raw).is_err());
+    }
 }
 
 fn reasons(e: &Entry, video_exempt: bool) -> Vec<String> {

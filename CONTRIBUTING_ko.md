@@ -2,7 +2,7 @@
 
 # 기여하기
 
-pull request를 환영한다. 정해진 모양이 있는 확장은 두 가지다. 하네스가 다른 에이전트 하네스를 부리게 하는 **러너 어댑터**, 다른 사이트에서 공고를 모으는 **수집 출처**다. 이 문서는 둘을 다룬다. 인터페이스 계약은 [docs/CONTRACT.md](docs/CONTRACT.md)이고, 러너 인터페이스는 10절에 있다.
+pull request를 환영한다. **omp 러너**의 실행 계약과 다른 사이트에서 공고를 모으는 **수집 출처**를 다룬다. 이 문서는 둘을 다룬다. 인터페이스 계약은 [docs/CONTRACT.md](docs/CONTRACT.md)이고, 러너 인터페이스는 10절에 있다.
 
 ## 기본 규칙
 
@@ -13,18 +13,7 @@ pull request를 환영한다. 정해진 모양이 있는 확장은 두 가지다
 
 ## 러너 어댑터 추가
 
-코어에는 공모전을 처음부터 끝까지 실제로 돌려 본 `omp` 어댑터와 `claude`(Claude Code) 어댑터가 들어 있다. `claude`는 Claude Code가 이 문서를 따라 직접 썼고, 정기 실행(수집과 `ContestGate` 서브에이전트의 게이트 판정)까지 돌려 봤지만 대화형 공모전 세션은 돌려 보지 않았다. 다른 하네스(Codex, pi, 직접 만든 하네스)의 어댑터는 [src/runners/mod.rs](src/runners/mod.rs)의 `Runner` trait을 구현하는 Rust 모듈이다.
-
-예전 버전에는 검증하지 않은 pi·Claude Code·Codex·dsh 어댑터가 있었다. Claude Code는 코어에 다시 썼고 나머지는 뺐지만 출발점으로 쓸 만하다:
-
-```bash
-git show bf05366:src/runners/codex.rs    # pi.rs, dsh.rs도 있다
-git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치 테스트
-```
-
-### 1. `Runner` 구현
-
-`src/runners/<이름>.rs`에 단위 구조체를 만들고 `impl Runner for <구조체>`를 쓴다. 기준 구현은 [src/runners/omp.rs](src/runners/omp.rs)다.
+현재 실행 경계는 omp 하나이며 다른 CLI 어댑터는 추가하지 않는다. 모델·공급자·프리셋 확장은 omp에서 처리한다. 아래 표는 기존 omp 어댑터를 유지보수할 때의 계약이다.
 
 | 메서드 | 기본 구현 | 해야 하는 일 |
 |---|---|---|
@@ -38,7 +27,7 @@ git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치
 | `interactive(spec)` | 없음 | TTY가 있는 세션 명령. 지시문을 먼저 읽고 시작한다 |
 | `oneshot(spec)` | 없음 | TTY 없이 지시문을 한 번 수행하고 끝나는 명령. `headless` 작업 환경과 `ach autorun`이 쓴다 |
 | `session_records(cwd)` | `None` | 작업 디렉터리가 `cwd`인 이 하네스의 저장된 세션 id 목록(`restore`가 받는 값, 최신 순). 어댑터가 목록을 낼 수 없으면 `None`이고, 그때 `ach restart`·`ach resume`은 `--restore <UUID>`를 직접 받아야 한다 |
-| `restore(spec, id, message, interactive)` | 거절 | 저장된 세션 `id`(UUID, `runners::valid_session_id`로 검사)를 `spec.cwd`에서 `spec`의 프리셋·모델·시스템 추가·`runner_args`로 다시 열고 `message`를 다음 턴으로 보내는 명령. TTY 없는 작업 환경이면 `interactive`가 `false`다. 하네스가 복원을 못 하면 거절한다. `ach restart`·`resume`은 새 세션으로 몰래 바꾸지 않는다. omp는 `--restore <id>`, Claude Code는 `--resume <id>` |
+| `restore(spec, id, message, interactive)` | 거절 | 저장된 세션 `id`(UUID, `runners::valid_session_id`로 검사)를 `spec.cwd`에서 `spec`의 프리셋·모델·시스템 추가·`runner_args`로 다시 열고 `message`를 다음 턴으로 보내는 명령. TTY 없는 작업 환경이면 `interactive`가 `false`다. 하네스가 복원을 못 하면 거절한다. `ach restart`·`resume`은 새 세션으로 몰래 바꾸지 않는다. omp는 `--restore <id>`를 쓴다 |
 | `install(root)` | 없음 | `root` 클론에서 에이전트, 스킬, 하네스에 있으면 확장 패키지를 설치한다. 여러 번 돌려도 결과가 같아야 하고, 한 일마다 한 줄을 돌려준다 |
 | `installed(root)` | `None` | `root` 클론의 에이전트·스킬·확장이 설치되어 있는지. `Some(true)`나 `Some(false)`, 어댑터가 알 수 없으면 `None`을 돌려준다. `ach doctor`가 알린다. omp 어댑터는 `omp plugin list --json`에 `root`를 가리키는 켜진 `contest-harness` 패키지가 있는지 본다 |
 | `apply_agent_models(models)` | `Some`가 하나라도 있으면 거절, 모두 `None`이면 할 일 없음 | 설정 `agent_models`(에이전트 이름 → 이 하네스 모델 문법의 `Some(모델 지정)`, 또는 하네스가 전에 적용한 선택을 지우라는 `None`)를 하네스가 에이전트별 모델을 읽는 곳에 적용한다. `ach install`이 설정 러너에만 부른다. `models`에 적힌 에이전트만 건드리고 다른 설정은 그대로 두며, 한 일마다 한 줄을 돌려준다. 여러 번 돌려도 결과가 같아야 한다. omp 어댑터는 omp 전역 설정 `task.agentModelOverrides`에 이름을 합친다(`omp config get` 뒤 `omp config set`) |
@@ -51,7 +40,7 @@ git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치
 | 필드 | 뜻 | 넘기는 법 |
 |---|---|---|
 | `cwd` | 공모전 폴더나 저장소 루트 | 작업 환경이 이미 `cd <cwd> && <명령>`으로 돌린다. 작업 디렉터리 플래그가 있으면 함께 넘긴다 |
-| `prompt_file` | 에이전트가 무엇보다 먼저 읽을 지시문 | 하네스가 파일 참조를 받으면 파일로(`claude`는 `@<경로>` 언급으로 넘긴다), 아니면 `runners::prompt_text`로 본문을 넘긴다. `ach launch --dry-run`에서는 이 파일이 없을 수 있다 |
+| `prompt_file` | 에이전트가 무엇보다 먼저 읽을 지시문 | 하네스가 파일 참조를 받으면 파일로(omp의 `@<경로>` 참조), 아니면 `runners::prompt_text`로 본문을 넘긴다. `ach launch --dry-run`에서는 이 파일이 없을 수 있다 |
 | `prompt` | 호출한 쪽이 지시문을 메모리에 들고 있을 때(`ach launch`) 그 본문 | 직접 읽지 않는다. `runners::prompt_text`가 이 값을 돌려주고, `None`일 때만 `prompt_file`을 읽는다 |
 | `first_message` | 지시문을 따르라는 첫 사용자 메시지 | 지시문 본문을 첫 메시지로 넘기면 생략해도 된다 |
 | `system_append` | 페르소나와 메인 역할. 메인 세션(`ach chat`)에만 있다 | 시스템 프롬프트 파일이나 본문(`runners::system_text`)으로. 공모전 세션과 정기 실행에서는 늘 `None`이므로 그때 페르소나 관련 내용이 나타나면 안 된다 |
@@ -61,9 +50,9 @@ git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치
 
 <p>표 2. <code>Spec</code> 필드</p>
 
-### 2. 등록
+### 2. 실행 경계 유지
 
-`src/runners/mod.rs`에 `pub mod <이름>;`을 더하고 `ALL`에 `&<이름>::<구조체>`를 붙인다. 사람 없이 돌리는 데 고정 플래그(권한 모드, 샌드박스 설정)가 필요한 하네스면 [src/config.rs](src/config.rs)의 `defaults()`에 `runner_args` 기본값을 더한다.
+`runners::ALL`에는 omp만 둔다. 실행·재개·정기 실행·설치의 비-omp 거절 테스트를 유지한다.
 
 ### 3. 에이전트·스킬·확장
 
@@ -78,7 +67,7 @@ git show bf05366:tests/backends.rs       # 그 어댑터들의 명령줄·설치
   - 두 명령이 `binary()`로 시작한다.
   - 지시문이 에이전트에 닿는다(명령에 지시문 경로나 본문이 있다).
   - `runner_args`가 바뀌지 않고 순서대로 들어간다.
-  - 시스템 프롬프트 덧붙이기는 `system_append`가 있을 때만 나타난다.
+  - 메인 역할·페르소나는 `system_append`가 있을 때만 나타나고, 그 밖의 세션에는 중립적인 omp 실행 경계만 전달한다.
   - 한 번 실행 명령이 대화형 명령과 다르다.
   - `presets()`가 `false`면 `preset_file()`이 거절한다.
 - `omp_commands`처럼, 값을 다 채운 `Spec`과 빈 `Spec`의 대화형·한 번 실행 명령줄을 그대로 비교하는 테스트를 더한다.

@@ -1,6 +1,7 @@
-"""Managed contest controllers run as `python3 -m controllers <approve|queue|briefs|preset>`.
+"""Managed contest controllers run as `python3 -m controllers <approve|queue|briefs|preset|status>`.
 
-The controllers only drive the `ach` CLI (argv lists, never a shell). Their state stays under
+Mutating controllers only drive the `ach` CLI (argv lists, never a shell); offline status reads files.
+Their state stays under
 `<root>/data/` (`data/auto-approve`, `data/queue-master`); this package holds no operator data.
 """
 

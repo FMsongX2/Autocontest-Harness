@@ -84,6 +84,47 @@ fn gate(level: u8) -> Value {
         "deliverables": [{"name": "글", "format": "hwp", "limits": ""}], "reasons": ["근거"]})
 }
 
+#[test]
+fn persona_transition_exception_is_not_an_automatic_submission_approval() {
+    let root = home("persona-exception");
+    let id = "manual-persona-fixture";
+    let mut e = at_state(id, "running");
+    let folder = root.join("contest");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("story.md"), "The fictional speaker says fixturemarker.\n").unwrap();
+    e.folder = Some(folder.to_string_lossy().into_owned());
+    let raw = json!({"submission_ready":true,"needs_user_input":false,"blockers":[],"followup_required":false,
+        "artifacts":[{"path":"story.md","sha256":readiness::sha256_file(&folder.join("story.md")).unwrap()}]});
+    readiness::record(&mut e, &raw).unwrap();
+    registry::write_at(&reg_path(&root), |reg| {
+        reg.contests.insert(id.into(), e);
+        Ok(())
+    })
+    .unwrap();
+    config::set_at(&root.join("data/config.json"), "persona.guard_terms", json!(["fixturemarker"])).unwrap();
+    config::set_at(
+        &root.join("data/config.json"),
+        "delegation",
+        json!({"enabled":true,
+        "granted_at":"2026-01-01T00:00:00+09:00","note":"fixture standing delegation"}),
+    )
+    .unwrap();
+    let moved = harness(
+        &root,
+        &["transition", id, "awaiting_approval", "--persona-ok", "intentional fictional dialogue", "--json"],
+    );
+    assert_eq!(code(&moved), 0, "{}", stderr(&moved));
+    let status = json_out(&harness(&root, &["approval-status", id, "--json"]));
+    assert_eq!(status["eligible"], false);
+    assert!(status["reasons"].as_array().unwrap().contains(&json!("persona_findings")));
+    assert_eq!(status["persona_policy"]["transition_exception_grants_delegated_approval"], false);
+    let token = status["request_token"].as_str().unwrap();
+    let delegated = harness(&root, &["approve", id, "--delegated", "--expected-request", token, "--note", "fixture"]);
+    assert_ne!(code(&delegated), 0);
+    assert!(stderr(&delegated).contains("페르소나"));
+    assert!(stored(&root, id).approvals.is_empty());
+}
+
 /// An entry moved through the library up to `state` (level 1, no folder).
 fn at_state(id: &str, state: &str) -> Entry {
     let mut e = entry(id, "시험 에세이 공모전", &format!("https://example.com/{id}"));

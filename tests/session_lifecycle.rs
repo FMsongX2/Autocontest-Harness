@@ -208,6 +208,33 @@ fn orca_log(stubs: &Stubs) -> String {
 }
 
 #[test]
+fn non_omp_recorded_runner_never_reopens_or_closes_the_recorded_session() {
+    let (stubs, _serial) = setup();
+    for (state, id) in [("running", "manual-legacy-restart"), ("followup_pending", "manual-legacy-resume")] {
+        let folder = temp_dir(id);
+        let before = stored(
+            id,
+            state,
+            &folder,
+            json!({"workspace": "orca", "workspace_id": "fixture-workspace", "runner": "claude",
+                   "handle": "fixture-terminal", "session_id": UUID_A}),
+        );
+        for dry_run in [false, true] {
+            let error = if state == "running" {
+                lifecycle::restart(id, &config(json!({})), None, None, dry_run)
+            } else {
+                lifecycle::resume(id, &config(json!({})), None, None, dry_run)
+            }
+            .unwrap_err();
+            assert!(error.0.contains("omp만"), "{error}");
+            assert_eq!(serde_json::to_value(current(id)).unwrap(), serde_json::to_value(&before).unwrap());
+            assert!(!folder.join(".harness").exists());
+            assert!(orca_log(stubs).is_empty(), "refuse before any backend call");
+        }
+    }
+}
+
+#[test]
 fn restart_restores_the_conversation_with_the_session_environment_preset_and_runner_args() {
     let (stubs, _serial) = setup();
     let folder = temp_dir("restart");
@@ -233,6 +260,10 @@ fn restart_restores_the_conversation_with_the_session_environment_preset_and_run
     assert!(calls.contains("session=manual-restart"), "{calls}");
     assert!(calls.contains(&format!("path0={}", harness::paths::bin_dir().display())), "{calls}");
     let argv = args(&calls);
+    assert!(
+        argv.windows(2).any(|w| w == ["--append-system-prompt", harness::runners::EXECUTION_POLICY]),
+        "restores must carry the current execution boundary without a new user prompt"
+    );
     let restore_at = argv.iter().position(|a| *a == "--restore").expect("restored");
     assert_eq!(argv[restore_at + 1], UUID_A);
     assert!(argv.windows(2).any(|w| w == ["--approval-mode", "yolo"]), "runner args: {argv:?}");

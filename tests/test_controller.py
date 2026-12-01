@@ -177,7 +177,7 @@ class PreflightAndLockTests(Home):
         def run(argv, **kwargs):
             seen.append(argv[1:])
             if argv[1] == 'contract':
-                body = {'protocol': protocol, 'version': '0.8.0', 'capabilities': []}
+                body = {'protocol': protocol, 'version': '0.8.0', 'capabilities': ['omp_only', 'workflow_evidence']}
                 return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(body), stderr='')
             return subprocess.CompletedProcess(argv, 0, stdout='[]', stderr='')
         return run
@@ -204,6 +204,14 @@ class PreflightAndLockTests(Home):
         self.assertEqual(captured['cwd'], self.home)
         self.assertNotIn('shell', captured)
 
+    def test_old_protocol_two_core_without_omp_boundary_cannot_run_controllers(self):
+        for mode in (['approve', '--once'], ['queue', '--once'], ['preset', 'X', '--all'],
+                     ['briefs', 'refresh', '--file', 'brief.md']):
+            ach = FakeAch(self.home, {'contract': {'protocol': 2, 'capabilities': ['managed_controllers']}})
+            self.assertEqual(entry_point.main(mode, ach=ach), common.EXIT_CONTRACT)
+            self.assertEqual(ach.calls, [['contract']])
+            self.assertEqual(self.files(), [])
+
     def test_root_is_ach_home_or_the_package_checkout(self):
         with patch.dict(os.environ, {'ACH_HOME': str(self.home)}):
             self.assertEqual(common.root(), self.home)
@@ -221,7 +229,7 @@ class PreflightAndLockTests(Home):
                 cycles.append(1)
                 return False
 
-        ach = FakeAch(self.home, {'contract': {'protocol': 2}})
+        ach = FakeAch(self.home, {'contract': {'protocol': 2, 'capabilities': ['omp_only', 'workflow_evidence']}})
         with common.DaemonLock(lock):
             code = common.serve(lambda _: Controller(), ach, lock, 'READY', 0, True, False)
             self.assertEqual(code, common.EXIT_LOCKED)
@@ -240,12 +248,12 @@ class PreflightAndLockTests(Home):
             def cycle(self):
                 return False
 
-        ach = FakeAch(self.home, {'contract': {'protocol': 2}})
+        ach = FakeAch(self.home, {'contract': {'protocol': 2, 'capabilities': ['omp_only', 'workflow_evidence']}})
         with common.DaemonLock(lock):
             self.assertEqual(common.serve(lambda _: Controller(), ach, lock, 'READY', 0, True, True), 0)
 
     def test_contract_change_mid_run_stops_before_the_next_cycle(self):
-        replies = iter([{'protocol': 2}, {'protocol': 3}])
+        replies = iter([{'protocol': 2, 'capabilities': ['omp_only', 'workflow_evidence']}, {'protocol': 3}])
         ach = FakeAch(self.home, {'contract': lambda _: next(replies)})
         cycles = []
 
@@ -417,6 +425,46 @@ class QueueTests(Home):
             self.controller(ach).cycle()
             self.assertFalse({'launch', 'restart', 'resume', 'recover'} & set(ach.commands()), state)
 
+    def test_excluded_routed_entry_never_launches_even_when_also_queued(self):
+        self.write_queue(['c1', 'c2'])
+        path = self.state / 'queue.json'
+        settings = json.loads(path.read_text())
+        settings['excluded'] = ['c1']
+        path.write_text(json.dumps(settings))
+        ach = self.ach()
+        self.controller(ach).cycle()
+        self.assertEqual(self.launched(ach), ['c2'])
+        self.assertEqual(self.entries[0]['state'], 'routed')
+
+    def test_invalid_exclusions_refuse_launch_and_existing_alerts_are_preserved(self):
+        path = self.state / 'queue.json'
+        for invalid in [None, 'c1', {'c1': True}, [42]]:
+            settings = {'window': 3, 'preset': 'PresetV', 'contests': ['c1'], 'excluded': invalid}
+            path.write_text(json.dumps(settings))
+            ach = self.ach()
+            controller = self.controller(ach)
+            controller.alerts.raise_('c1', 'brief_pending')
+            controller.alerts.save()
+            controller.cycle()
+            self.assertEqual(self.launched(ach), [], invalid)
+            self.assertIn('c1:brief_pending', controller.alerts.state)
+
+    def test_excluded_work_is_blocked_not_reported_as_settled(self):
+        path = self.state / 'queue.json'
+        settings = json.loads(path.read_text())
+        settings['excluded'] = ['c1']
+        path.write_text(json.dumps(settings))
+        controller = self.controller(self.ach())
+        self.assertFalse(controller.cycle())
+        logged = events(self.state / 'events.jsonl')
+        self.assertNotIn('batch_settled', [e['event'] for e in logged])
+        self.assertEqual(logged[-1]['reason'], 'queue_excluded')
+        settings['excluded'] = []
+        path.write_text(json.dumps(settings))
+        ach = self.ach()
+        self.controller(ach).cycle()
+        self.assertEqual(self.launched(ach), ['c1'])
+
     def test_unknown_contest_and_missing_brief_are_isolated_alerts(self):
         self.write_queue(['missing-id', 'c2', 'c1'])
         (self.folder / '.private/controller-brief.md').unlink()
@@ -430,18 +478,26 @@ class QueueTests(Home):
         self.entries[0]['state'] = 'running'
         controller = self.controller(self.ach())
         controller.cycle()
+        controller.clock = lambda: NOW + timedelta(minutes=1)
         controller.cycle()
         checkpoints = [e for e in events(self.state / 'events.jsonl') if e['event'] == 'checkpoint']
         self.assertEqual(len(checkpoints), 1)
         self.assertEqual(stat.S_IMODE((self.state / 'status.json').stat().st_mode), 0o600)
+        snapshot = json.loads((self.state / 'status.json').read_text())
+        self.assertEqual(snapshot['observed_at'], (NOW + timedelta(minutes=1)).isoformat(timespec='seconds'))
+        self.assertEqual(checkpoints[0]['observed_at'], NOW.isoformat(timespec='seconds'))
 
     def test_dry_run_launches_nothing_and_writes_nothing(self):
+        (self.state / 'status.json').write_text('{"window": 99}')
         before = self.files()
+        status_path = self.state / 'status.json'
+        status_before = (status_path.read_bytes(), status_path.stat().st_mtime_ns)
         ach = self.ach()
         controller = queue.QueueController(ach, home=self.home, dry_run=True, clock=lambda: NOW)
         controller.cycle()
         self.assertEqual(self.launched(ach), [])
         self.assertEqual(self.files(), before)
+        self.assertEqual((status_path.read_bytes(), status_path.stat().st_mtime_ns), status_before)
 
     def test_auto_preset_needs_private_mapping(self):
         (self.state / 'preset.json').write_text(json.dumps({'non_video': 'auto'}), encoding='utf-8')
@@ -450,6 +506,15 @@ class QueueTests(Home):
         self.assertEqual(self.launched(ach), [])
         codes = [e['code'] for e in events(self.state / 'events.jsonl') if e['event'] == 'alert']
         self.assertEqual(codes, ['contest_error'])
+
+    def test_archive_failure_after_launch_does_not_trigger_launch_unverified_or_replay(self):
+        ach = self.ach()
+        with patch('controllers.queue.archive.enqueue', return_value={'state': 'error', 'reason': 'archive_enqueue_failed'}):
+            self.controller(ach).cycle()
+        self.assertEqual(self.launched(ach), ['c1'])
+        logged = events(self.state / 'events.jsonl')
+        self.assertNotIn('launch_unverified', [e.get('code') for e in logged])
+        self.assertTrue(any(e['event'] == 'archive_sync_followup' and e['state'] == 'error' for e in logged))
 
 
 class OldPathsTests(unittest.TestCase):

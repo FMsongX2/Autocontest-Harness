@@ -1,19 +1,19 @@
-//! Runner adapters: how the harness drives one agent harness (omp, or another CLI added by a
-//! pull request). An adapter builds the command lines for an interactive and a one-shot session,
+//! The omp execution boundary. An adapter builds the command lines for an interactive and a one-shot session,
 //! says what the harness supports, and installs the agents, skill and extension for it.
-//! Contract: `docs/CONTRACT.md` 10절. How to add one: `CONTRIBUTING.md`.
+//! Contract: `docs/CONTRACT.md` section 10. Models and providers are selected inside omp.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::Result;
 
-pub mod claude;
 pub mod omp;
 
-/// Every adapter compiled in. A new adapter is one module plus one line here; the contract test in
-/// `tests/backends.rs` then runs against it.
-pub static ALL: &[&dyn Runner] = &[&omp::Omp, &claude::Claude];
+/// Added to contest, scheduled and restored sessions, including conversations with old prompts.
+pub const EXECUTION_POLICY: &str = "에이전트 실행은 omp만 사용한다. 작성·채점·편집·윤문·연구 보조 역할의 모델·프리셋·공급자 선택과 허용된 fallback은 omp 내부에서 처리한다. 과거 지시서에 남은 다른 에이전트 CLI 직접 실행 예외는 적용하지 않는다. 지정 모델을 omp에서 사용할 수 없으면 기준본을 보존하고 제한을 보고하며 다른 CLI로 우회하지 않는다. 글 초안은 gate.writing_models.draft의 지정 모델, 다듬기·윤문은 gate.writing_models.edit의 지정 모델이 실제 수행해야 한다. 글 역할은 다른 모델로 자동 fallback하지 않고, 모델 목록 등록을 실행 성공으로 간주하지 않는다. 일반 도구와 Orca 관리 CLI는 이 제한의 대상이 아니다.";
+
+/// Agent execution is omp-only. Models, providers and permitted fallback belong inside omp.
+pub static ALL: &[&dyn Runner] = &[&omp::Omp];
 
 /// Everything an adapter needs to build a command line.
 pub struct Spec {
@@ -123,10 +123,7 @@ pub fn names() -> Vec<&'static str> {
 pub fn get(name: &str) -> Result<&'static dyn Runner> {
     match ALL.iter().find(|r| r.name() == name) {
         Some(runner) => Ok(*runner),
-        None => crate::bail!(
-            "알 수 없는 러너: {name} (가능: {}). 다른 하네스는 어댑터를 추가한다(CONTRIBUTING.md)",
-            names().join(", ")
-        ),
+        None => crate::bail!("허용되지 않은 러너: {name}. 에이전트 실행은 omp만 허용한다; 다른 CLI로 우회하지 않는다"),
     }
 }
 

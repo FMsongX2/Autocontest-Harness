@@ -91,7 +91,8 @@ output:
    - `folder`: 공모전 폴더 이름 제안. 영문 PascalCase-하이픈(예: `City-Safety-Idea-2026`, `River-Cleanup-Shorts`), 정규식 `^[A-Za-z0-9][A-Za-z0-9._-]{1,60}$`. 주최·주제·형식을 짧게 담고, `ls <contests_root>`의 기존 폴더 이름과 겹치지 않게 한다(겹치면 연도나 부문을 붙인다). 이미 라우팅된 항목이면 기존 `folder`를 그대로 쓴다.
    - `deadline`: 접수 마감 KST ISO 8601. "24:00" 표기는 `T24:00+09:00`으로 옮긴다.
    - `type`: `video`, `image`, `music`, `idea`, `paper`, `report`, `model`, `data`, `software`, `essay`, `design`, `research`, `other` 중 주 산출물 하나. `research`는 실험·모델 개발로 결과를 내고 보고하는 연구형(리더보드 반복 제출이 없거나 적음, 예: 서버 실험 며칠 + 예선 1회 제출 + 본선 발표), `model`은 리더보드에 반복 제출하는 대회다.
-   - `eligibility`: 모든 키를 채운다. `ai_policy`는 `허용`, `표기 조건부 허용`, `금지`, `불명` 중 하나. `original_work_oath`는 직접 창작 서약 문구 요약 또는 `null`.
+   - `eligibility`: 모든 키를 채운다. `ai_policy`는 `허용`, `표기 조건부 허용`, `금지`, `불명` 중 하나. `original_work_oath`는 직접 창작 서약 문구 요약 또는 `null`. 공고·서식의 무언급은 별도 고지 문구나 사용자 선택 blocker를 만드는 이유가 아니다. 고지가 실제 필수일 때만 `ai_disclosure: {required: true, source: <공식 근거>}`와 `required_evidence`의 `ai_disclosure`를 선언한다. 금지·제한·필수 질문과 실제 수행 내용은 그대로 대조한다.
+   - 사용자가 요구한 작성·교정 역할은 `writing_models`의 draft/edit 허용 모델 패턴으로, 실행·서약·파일 등 필수 증거는 `required_evidence` 코드 배열로 명시한다(`docs/approval-evidence.md`). 모델 선택은 운영자 설정을 따르며 추측하지 않는다. 독립 품질 점수가 이 증거를 대신하지 않는다. 서약·서류는 실제 공고·서식이 요구하는 항목만 추가한다.
    - `deliverables`: 제출물마다 `{name, format, limits}`. 분량·해상도·길이·용량·파일명 규칙은 `limits`에 원문 그대로.
    - `criteria`: 단계(서류/예비/본선/발표 등)별 `{stage, name, weight}`. 배점이 공개되지 않았으면 같은 단계 안에서 균등 배분하고 `reasons`에 "[가정] 배점 미공개, 균등 배분"을 적는다.
    - `submission`: `{method, where, files, notes}`. 방법은 `폼`, `메일`, `사이트`, `우편` 중 하나.

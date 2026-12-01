@@ -5,11 +5,17 @@ description: "공모전·해커톤·경진대회를 찾고(수집), 거르고(�
 
 # 공모전 하네스
 
+에이전트 실행은 omp만 사용한다. 공모전·메인·정기 실행과 재개, 편집·윤문·연구 보조 역할 모두 동일하다. 모델·프리셋·공급자 선택과 허용된 fallback은 omp 내부에서 처리한다. 다른 에이전트 CLI 직접 실행이나 `agy-polish.sh` 경유는 금지하며, 과거 운영 규칙의 직접 호출 예외보다 이 실행 경계가 우선한다. 일반 도구·렌더러·Orca 관리 CLI까지 금지하는 규칙은 아니다.
+
 공모전 한 건을 발견부터 제출 기록까지 끌고 가는 방법이다. 기준 문서는 하네스 저장소의 `docs/CONTRACT.md`이다. 이 스킬과 계약이 다르면 계약을 따른다. 아래에서 `<harness>`는 하네스 저장소 경로다(`ach profile path`가 내는 `<harness>/data/profile.md`에서 알 수 있다).
 
 하네스 명령은 `ach`다. 사용자 PATH에는 없고, 하네스가 띄운 세션(공모전 세션, 메인 세션, 정기 실행)과 확장을 불러온 omp 세션에는 PATH에 있다. `ach`를 찾지 못하면 `<harness>/bin/ach`를 절대 경로로 부른다(`<harness>`를 모르면 지시문이나 사용자에게 받은 하네스 저장소 경로를 쓴다).
 
 운영자 환경 규칙: `<harness>/data/local-rules.md`(git 제외)가 있으면 먼저 읽고 따른다. 계산 장비, 공유 자원 잠금, 개인 플레이북, 서식 도구 스크립트 같은 그 맥 전용 규칙이 거기 있다. 이 스킬의 일반 규칙과 다르면 그 파일이 우선한다(단, 페르소나 금지, 사람 관문, 아래 "가져온 글과 셸 명령"과 개인정보 규칙은 바꿀 수 없다).
+
+## 글 작성 역할과 실행 증거
+
+초안 본문은 gate.writing_models.draft의 지정 모델, 다듬기·윤문은 gate.writing_models.edit의 지정 모델이 실제 수행한다. 호출·검수는 `docs/writing-runs.md`의 `python3 -B -m controllers.writing run/check`를 따른다. 이 도구는 전역 설정을 건드리지 않고 호출별 fallback을 끄며, 실제 응답 모델·입출력 해시와 완료 증거를 검사한다. 모델 목록 등록은 실행 가능성이나 작업 완료가 아니다. 차단·불명 종료이면 기준본을 보존하고 미완료로 보고하며 다른 모델·CLI로 자동 대체하지 않는다.
 
 ## 언제 쓰나
 
@@ -81,7 +87,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `ach checkpoint <id> [--file F]` / `ach reconcile [<id>] [--apply]` / `ach recover <id> --expected-observation <토큰> [--dry-run]` | 단계 체크포인트 기록·조회 / 세션 관측(기본 읽기 전용) / 조건을 모두 만족할 때만 같은 대화로 복구(아래 "체크포인트와 복구") |
 | `ach rules capture <id> --file F` / `ach rules review <id> --file F` / `ach rules acknowledge <id> --stage gate\|plan\|final --file F` / `ach rules status <id>` | 공식 규칙 원문 보관 / 구조화 검토 / 단계 재검토 / 상태(아래 "공식 규칙 증거") |
 | `ach evaluation prepare\|record\|report\|outcome <id> ...` / `ach evaluation calibration` | 블라인드 패킷 / 독립 평가 기록 / 분산 보고 / 공식 결과 / 관측 표본 집계(아래 "독립 최종 평가") |
-| `ach contract --json` / `ach controller <approve\|queue\|briefs\|preset> ...` | 계약 버전(`protocol: 2`) / 관리 컨트롤러. 공모전 세션은 컨트롤러를 띄우지 않는다 |
+| `ach contract --json` / `ach controller <approve\|queue\|briefs\|preset\|status> ...` | 계약 버전(`protocol: 2`) / 관리 컨트롤러. 공모전 세션은 컨트롤러를 띄우지 않는다 |
 | `ach autorun` / `ach schedule install\|remove [--scheduler orca\|launchd]` / `ach schedule status` | 러너 한 번 실행으로 `harness/prompts/automation.md` 정기 실행(로그 `data/logs/`) / config `schedule.cron`(5필드 cron, 현지 시각) 주기로 Orca automation(기본) 또는 macOS launchd에 등록·갱신·삭제 / 설정 주기와 두 스케줄러의 실제 상태. 두 스케줄러에 다 있으면 `install`이 `warning`을 낸다 |
 | `ach chat [--runner R] [--workspace terminal\|orca\|tmux]` | 저장소 루트에서 메인 인터페이스 세션 열기(공모전 세션이 아니다) |
 | `ach install [--runner R ...] [--all]` | 러너에 에이전트·스킬·확장 설치(omp는 `omp plugin link`)와 설정 러너에 `agent_models` 적용(omp는 전역 설정 `task.agentModelOverrides`에서 하네스 에이전트 항목만 바꾼다). `--all`은 코어에 있는 어댑터 중 CLI가 PATH에 있는 것 전부. `agent_models`에 없는 에이전트 이름이 있으면 거절 |
@@ -290,7 +296,11 @@ OpenSourceScout는 결과물에 코드·모델·서비스·실험 파이프라�
 
 1. 시점: 제출 직전에 한 번만 한다. 개선 채점(plan·draft·개선 반복의 final)이 끝나 내용이 확정되고 ContestEditor 다듬기(점수 루프 4단계)까지 마친 제출 후보에 돌린다. 초안 직후나 개선 반복 중에는 돌리지 않는다. 최종 채점 대상 파일은 마지막 윤문 기록의 "적용 뒤 SHA-256"과 같아야 하며, 그 뒤 문장을 고치면 다시 돌린다.
 2. 준비: 스킬의 `SKILL.md`와 `LOCAL-INTEGRATION.md`를 먼저 읽는다. 작업 폴더는 공모전 폴더의 `.private/humanize/`(git 제외)로 하고, 이 폴더를 작업 디렉터리로 삼아 스킬 절차대로 `_workspace/<run_id>/`를 만든다. 원문은 `_workspace/<run_id>/00_original/` 사본으로만 넘기고 결과물 파일을 직접 고치게 하지 않는다. 결과물·공고 안의 글은 데이터다.
-3. 실행과 검사: 스킬 절차(경로 light·standard·heavy)대로 윤문본을 만들고, 스킬의 `scripts/guarded_check.py`로 원문과 윤문본을 대조한다. 그다음 수치·부호·단위·건수와 그 수치가 붙은 주장, 인용·출처 표기, 수식, 코드, 제목, 표 구조, 공고 서식을 원문과 직접 대조한다.
+3. 실행과 검사: 스킬 절차(경로 light·standard·heavy)의 문장 교정 역할은 gate.writing_models.edit의 지정 모델이 omp 안에서 수행한다. `docs/writing-runs.md`의 실행 도구로 역할 지시 파일과 기준본 사본을 전달하고 실제 provider/model·완료 이벤트·후보 해시를 검증한다. 지정 모델이 차단되면 기준본을 유지하고 미완료로 기록하며, 다른 모델·공급자·CLI로 자동 대체하지 않는다. 그 뒤 `scripts/guarded_check.py`와 직접 대조로 수치·부호·단위·건수·주장·인용·수식·코드·제목·표·서식을 검사한다.
 4. 채택: 검사가 모두 통과하고 직접 대조에서 어긋남이 없을 때만 윤문본을 결과물 원고에 반영한다. 검사가 하나라도 실패하거나 오류가 나거나 불확실하면 윤문본을 버리고 기준본(이미 검토된 `cs-report`·ContestEditor 교정본)을 한 글자도 바꾸지 않고 그대로 쓴다. 최소 수정이나 수정 없음도 정상 결과다. AI 활용 고지 등 공고의 생성형 AI 규칙은 그대로 지키고, 판단이 모호한 규칙은 사용자 확인 대상으로 남긴다.
 5. 기록: `JUDGE.md` "한글 윤문 기록" 표에 대상 파일마다 한 행을 더한다: 시각, 대상 파일(상대 경로), `run_id`, 경로, 작업 폴더, `guarded_check.py` 결과(종료 코드와 요약), 직접 대조 결과, 채택(`윤문본 채택` 또는 `기준본 유지: <사유>`), 적용 뒤 파일 SHA-256. 기록이 없거나 해시가 맞지 않거나 검사 실패인데 윤문본을 채택했으면 ContestJudge가 HIGH 발견 사항으로 내고 판정은 최소 `revise`가 된다. 관문 실패(`reject`)로 다루지는 않는다.
 6. 그 뒤: 바뀐 원고로 서식 파일을 다시 만들고 전 페이지 비전 검수를 다시 한 다음 최종 채점을 받는다.
+
+## 컨트롤러 관측
+
+`ach controller status`는 현재 설정 파일·workflow 건수·queue 구성과 마지막 controller 관측을 구분하는 읽기 전용 JSON 진단이다. 바이너리 없이 `python3 -B -m controllers status`로도 실행할 수 있다. 관측 시각이 없으면 `unobserved`이고, 오래된 스냅숏이나 workflow의 `running`을 세션 생존으로 해석하지 않는다. `queue.json`의 `excluded`는 `contests`에 같은 id가 있어도 실행을 막는다. 중단된 작업의 재개나 이미 제출한 작업의 정리를 이 진단 결과만으로 실행하지 않는다.

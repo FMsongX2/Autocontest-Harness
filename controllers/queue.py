@@ -5,6 +5,7 @@ Every cycle reloads `data/queue-master/queue.json` and `preset.json`, rereads th
 launches `routed` contests named in the queue; it never restarts, resumes or recovers existing
 work (that is `ach recover`, an explicit operator action). While new work is frozen nothing is
 launched. Warnings are durable alerts, logged only when new, changed or resolved.
+An id in `excluded` is never launched, even when it also occurs in `contests`.
 
 Priority: non-video before video; within a group contests due within 21 days first by deadline,
 then the rest by gate priority, highest first.
@@ -16,7 +17,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from . import briefs, preset
+from . import archive, briefs, preset
 from .common import (Ach, AchError, Alerts, EventLog, atomic_write_json, deadline_band, error_code,
                      parse_time, read_json, serve, utcnow)
 
@@ -39,6 +40,13 @@ def priority_key(entry, now):
     due = deadline.timestamp() if deadline else float('inf')
     urgent = deadline is not None and deadline - now <= URGENT
     return (is_video, 0 if urgent else 1, due if urgent else -(entry.get('priority') or 0))
+
+
+def exclusions(settings):
+    excluded = settings.get('excluded', [])
+    if not isinstance(excluded, list) or any(not isinstance(item, str) for item in excluded):
+        raise ValueError('queue.json excluded must be a list of ids')
+    return set(excluded)
 
 
 class QueueController:
@@ -64,6 +72,7 @@ class QueueController:
             if not isinstance(queue, dict) or not isinstance(queue.get('contests'), list):
                 raise ValueError('queue.json needs a contests list')
             window = int(queue['window'])
+            excluded = exclusions(queue)
         except (ValueError, KeyError, TypeError, OSError) as error:
             self.alerts.raise_('*', 'queue_config_invalid', [error_code(error)])
             # Nothing else was checked: keep every other alert as it is.
@@ -84,6 +93,9 @@ class QueueController:
                 continue
             state = entry.get('state')
             states[contest_id] = state
+            if contest_id in excluded:
+                checked.add(contest_id)
+                continue
             band = deadline_band(entry.get('deadline'), now)
             if state in SETTLED:
                 checked.add(contest_id)
@@ -97,12 +109,16 @@ class QueueController:
         pending.sort(key=lambda entry: priority_key(entry, now))
 
         capacity = self.ach.json('capacity')
-        snapshot = {'window': window, 'states': states, 'new_work_frozen': frozen,
+        snapshot = {'window': window, 'states': states, 'excluded': sorted(excluded), 'new_work_frozen': frozen,
                     'running': capacity.get('running'), 'slots': capacity.get('slots'),
                     'pressure': (capacity.get('ram') or {}).get('pressure')}
         self.checkpoint(snapshot)
         if not pending:
-            self.log.emit('batch_settled')
+            blocked = [item for item in contests if item in excluded and states[item] not in SETTLED]
+            if blocked:
+                self.log.emit('batch_blocked', contests=blocked, reason='queue_excluded')
+            else:
+                self.log.emit('batch_settled')
             return self.finish(checked, present, False)
         if frozen:
             self.alerts.raise_('*', 'new_work_frozen', [f'pending:{len(pending)}'])
@@ -129,17 +145,19 @@ class QueueController:
         return self.finish(checked, present, True)
 
     def checkpoint(self, snapshot):
-        """status.json (0600) and a `checkpoint` event, only when the snapshot changed."""
+        """Refresh observation time every cycle; log only changes to the measured snapshot."""
         path = self.state / 'status.json'
         try:
             previous = read_json(path)
         except (ValueError, OSError):
             previous = None
-        if previous == snapshot:
-            return
+        if isinstance(previous, dict):
+            previous.pop('observed_at', None)
+        observed = dict(snapshot, observed_at=self.clock().isoformat(timespec='seconds'))
         if not self.dry_run:
-            atomic_write_json(path, snapshot)
-        self.log.emit('checkpoint', **snapshot)
+            atomic_write_json(path, observed)
+        if previous != snapshot:
+            self.log.emit('checkpoint', **observed)
 
     def launch(self, entry, queue, window, band):
         """'stop' ends this cycle's launches (capacity full or launch unverified), else 'next'."""
@@ -171,6 +189,9 @@ class QueueController:
             return 'stop'
         self.log.emit('launched', contest_id=contest_id, handle=result.get('handle'),
                       workspace_id=result.get('workspace_id'), preset=result.get('preset'))
+        archived = archive.enqueue(self.ach, contest_id, 'assignment')
+        if archived['state'] != 'disabled':
+            self.log.emit('archive_sync_followup', contest_id=contest_id, **archived)
         handle = result.get('handle')
         if not handle:
             self.log.emit('handoff_unverified', contest_id=contest_id, reason='missing_handle')

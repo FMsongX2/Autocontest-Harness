@@ -4,7 +4,7 @@
 
 Autocontest-Harness finds open contests, checks whether you are eligible, and runs a coding agent on each one until the entry is ready for you to submit.
 
-You talk to one agent session, the main session, and it runs everything else. Underneath are a set of agent prompts and the harness core `ach`, a single Rust binary the agents call: it keeps a local registry of contests, moves each one through a fixed set of states, enforces the approval, score, and persona gates, and starts agent sessions. The agents read the official announcements, plan the work, and produce the deliverables. Sessions run on an agent harness through a runner adapter (the core ships adapters for omp and Claude Code; adapters for other harnesses are added by pull request) inside four kinds of workspace (Orca, tmux, a background process, the current terminal). The harness never submits an entry for you.
+You talk to one agent session, the main session, and it runs everything else. Underneath are a set of agent prompts and the harness core `ach`, a single Rust binary the agents call: it keeps a local registry of contests, moves each one through a fixed set of states, enforces the approval, score, and persona gates, and starts agent sessions. The agents read the official announcements, plan the work, and produce the deliverables. Sessions run on an agent harness through a runner adapter (omp only; models and providers are selected inside omp) inside four kinds of workspace (Orca, tmux, a background process, the current terminal). The harness never submits an entry for you.
 
 [![Rust](https://img.shields.io/badge/rust-1.89%2B-orange)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -56,7 +56,7 @@ Registry states: `discovered → gate_pass | rejected | hold → routed → runn
 <p>Figure 2. Components and who talks to whom</p>
 
 - **Rust core `ach`** (`src/`). One binary handles the registry, collectors, dedupe, gate records, routing, capacity, the board, the persona guard, and session launch. The agents call it; it is not installed on your `PATH`. It has no runtime dependencies beyond the tools it calls (`git`, `gh`, the runner and workspace CLIs). External commands (`git`, `gh`, `orca`, `tmux`, `omp usage`, `launchctl`, `crontab`, `ps`) run in their own process group with a timeout (120 s for network calls, 30 s for local ones) and are killed when it runs out; git runs with `GIT_TERMINAL_PROMPT=0` and SSH in batch mode, so nothing waits for a password prompt.
-- **Runner adapters** (`src/runners/`). The `Runner` trait is the interface to an agent harness: its interactive and one-shot commands, whether it has subagents and model presets, which Orca agent runs it, and how to install the harness agents, skill, and extension. The core ships the `omp` and `claude` (Claude Code) adapters. Adapters for other harnesses come as pull requests (see [Adding a runner adapter](#adding-a-runner-adapter)).
+- **omp runner** (`src/runners/`). Contest, main, scheduled and restored sessions invoke only omp. Model, preset and provider selection stays inside omp.
 - **Workspaces** (`src/workspaces/`): `orca`, `tmux`, `headless`, `terminal`. Each workspace knows how to create a per-contest workspace, open a session in it, and read the tail of its screen or log.
 - **omp extension package** (`package.json`, `extensions/contest-harness.ts`, `commands/`, `skills/`, `agents/`). It adds the `/contest` commands to omp.
 
@@ -67,7 +67,7 @@ Prerequisites:
 - macOS or Linux. Windows is not supported.
 - `git` with a commit identity (`git config --global user.name` and `user.email`). `route` makes the first commit in every contest folder.
 - The GitHub CLI `gh`, signed in (`gh auth login`) to an account that can create private repositories in your `github_org` (by default, your own account).
-- [omp](https://github.com/can1357/oh-my-pi) or [Claude Code](https://github.com/anthropics/claude-code) (`claude`) on `PATH`, the agent harnesses the core has adapters for. omp is the one that has run contest sessions end to end. Another harness needs an adapter first (see [Adding a runner adapter](#adding-a-runner-adapter)).
+- [omp](https://github.com/can1357/oh-my-pi) on `PATH`, the only supported agent execution CLI.
 - A workspace backend for contest sessions: [Orca](https://github.com/stablyai/orca) with its `orca` CLI (the default), or `tmux`. `headless` needs nothing extra.
 - Rust 1.89 or later (`cargo`), only if you build from source.
 
@@ -83,7 +83,7 @@ The script puts the harness core at `bin/ach` in the clone: the release binary f
 
 ### 2. Set up
 
-Open your coding agent (omp or Claude Code) in the clone and say:
+Open omp in the clone and say:
 
 > Read INIT.md and set up the harness.
 
@@ -123,7 +123,6 @@ Back up `data/` first. It holds your personal state: settings, registry, submiss
 ```bash
 bin/ach schedule remove      # add --scheduler <name> for any other scheduler that has the job
 omp plugin uninstall contest-harness                                     # omp
-rm -r ~/.claude/agents/contest-harness ~/.claude/skills/contest-harness  # Claude Code
 ```
 
 Then delete the clone.
@@ -135,11 +134,10 @@ Then delete the clone.
 | Adapter | Subagents | Model presets | System prompt (main session) | One-shot command | Orca automation agent | `ach install` |
 |---|---|---|---|---|---|---|
 | `omp` | Yes (`task` tool) | `preset_by_level`: omp `modelPresets` as a per-run `--config` overlay | `--append-system-prompt` | `omp -p` | `omp` | `omp plugin link <repo>`; removes symlinks left by the old per-file install; merges `agent_models` into omp's `task.agentModelOverrides` |
-| `claude` | Yes (`Agent` tool; the agents are installed as subagents) | None; `model_by_level` goes to `--model` | `--append-system-prompt` (text) | `claude -p` | `claude` | Converts `agents/*.md` into subagent files under `~/.claude/agents/contest-harness/` and links the skill into `~/.claude/skills/`; writes `agent_models` into the `model` field of those files |
 
 <p>Table 1. Runner adapters in the core</p>
 
-On a harness without subagents, `ach launch` appends a section to the launch prompt telling the session to run subagent steps one after another in the same session. Contest sessions never get an appended system prompt, so they never get the persona. `runner_args.<name>` adds fixed arguments to every command of that adapter, and `model_by_level` passes a model per level when no preset applies.
+On a harness without subagents, `ach launch` appends a section to the launch prompt telling the session to run subagent steps one after another in the same session. Contest sessions receive only the neutral omp execution policy, never the main-session persona. `runner_args.<name>` adds fixed arguments to every command of that adapter, and `model_by_level` passes a model per level when no preset applies.
 
 | Workspace | Interactive | What `route` creates | How `launch` starts the session | `peek` |
 |---|---|---|---|---|
@@ -167,7 +165,7 @@ ach config set agent_models.ContestJudge null                # then ach install 
 
 ### Adding a runner adapter
 
-The core ships two adapters. The omp adapter has run contests end to end. The Claude Code adapter (`claude`) was written by Claude Code from [CONTRIBUTING.md](CONTRIBUTING.md) and has run the scheduled job headless: it collected a contest and the `ContestGate` subagent recorded the gate decision. Interactive contest sessions have not run on it (see [Limitations](#limitations)). To drive another agent harness (Codex, pi, or your own), implement the `Runner` trait in `src/runners/<name>.rs`, add it to `runners::ALL`, and open a pull request. The contract test `every_adapter_keeps_the_runner_contract` in `tests/backends.rs` runs against every registered adapter. [CONTRIBUTING.md](CONTRIBUTING.md) lists the trait methods, the rules an adapter keeps, and what the pull request needs. Earlier versions carried unverified adapters for pi, Codex, and dsh (and an earlier Claude Code one); their code is at commit `bf05366` under `src/runners/` and can be a starting point.
+Agent execution is restricted to omp. Add models, providers and presets inside omp, not through another CLI adapter. The Runner trait retains the existing boundary between omp and workspaces.
 
 ## Main interface and persona
 
@@ -295,7 +293,7 @@ Personal state stays on your machine. `.gitignore` excludes `data/config.json`, 
 ## Limitations
 
 - **Written in Korean for Korean contests.** The agent prompts, skill, playbooks, templates, persona, and contract are in Korean and target Korean contests, and CLI messages and `BOARD.md` are in Korean too. They assume a tool that can edit HWP files, such as Hancom Docs. Operator-specific rules (helper scripts, compute servers, folder conventions) are not in the repository; put yours in `data/local-rules.md`, which agents read first when it exists.
-- **Two runner adapters in the core; only omp has run contest sessions.** The Claude Code adapter (`claude`) has run the scheduled job headless (`claude -p --permission-mode auto`): it collected a contest, and the `ContestGate` subagent recorded the gate decision. Contest sessions in Orca or tmux, `ach chat --runner claude`, models set per agent through `agent_models`, Orca automations with the `claude` agent, and ContestHQ worker waves (level 3 and up) have not run on it. Agents are written for omp: on Claude Code they start with `model: inherit` (model roles such as `@task` and `@slow` have no equivalent; set a model per agent with `agent_models`), `preset_by_level` does not exist, there is no `/contest` command package, Claude Code subagents cannot spawn subagents (ContestHQ runs as the main session, so this should not matter, but it is untested), and the `todo` tool maps to Claude Code's task-list tools, which only some models have. Any agent with a shell can follow [INIT.md](INIT.md) to set up the harness, but running contest sessions needs an adapter for that harness, added by pull request ([CONTRIBUTING.md](CONTRIBUTING.md)).
+- **omp-only execution.** Historical non-omp session records are preserved but cannot be resumed. Missing omp or an unavailable model is reported, never replaced by another agent CLI.
 - **Token pace comes from omp.** `budget` and `capacity` read `omp usage --json`. Without omp, only the memory and count limits apply.
 - **Headless sessions cannot be answered.** `headless` runs the runner's one-shot command with no TTY. Use `orca` or `tmux` for contests that need concept or plan approval in the session.
 - **The persona guard reads text only.** It does not look inside HWP, PDF, or other binary formats, and it skips data and build directories and files over 4 MB. `ContestJudge` checks the text of the final deliverables separately.

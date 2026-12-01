@@ -89,6 +89,32 @@ fn pushed_submitted_contest_moves_to_trash_and_is_recorded() {
 }
 
 #[test]
+fn own_session_cleanup_refuses_unknown_identity_before_moving_files_even_with_force() {
+    let mut fx = fixture("own-unknown");
+    fx.entry.session = Some(json!({"workspace":"terminal","handle":"unobserved-fixture"}));
+    let before = serde_json::to_value(&fx.entry).unwrap();
+    let ledger_before = fs::read(&fx.ledger).unwrap();
+    let out = clean::clean(
+        &mut fx.entry,
+        &fx.ledger,
+        &Options {
+            own_session: Some("x-done".into()),
+            force: true,
+            trash_dir: Some(fx.root.join("trash")),
+            archive_dir: Some(fx.root.join("archive")),
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    assert!(!out.ok);
+    assert!(out.problems.iter().any(|p| p.contains("identity")));
+    assert!(fx.folder.join("submission/final.hwp").exists());
+    assert!(!fx.root.join("trash").exists() && !fx.root.join("archive").exists());
+    assert_eq!(serde_json::to_value(&fx.entry).unwrap(), before);
+    assert_eq!(fs::read(&fx.ledger).unwrap(), ledger_before);
+}
+
+#[test]
 fn anything_that_could_lose_work_blocks_cleaning() {
     let fx = fixture("blocked");
     let ledger = ledger::load_at(&fx.ledger).unwrap();

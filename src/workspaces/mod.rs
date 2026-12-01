@@ -145,7 +145,7 @@ pub fn shell_join(argv: &[String]) -> String {
     argv.iter().map(|w| shell_quote(w)).collect::<Vec<_>>().join(" ")
 }
 
-/// The line a terminal types: `cd <cwd> && <argv>` (pi, claude and dsh have no cwd flag).
+/// The line a terminal types: `cd <cwd> && <argv>`.
 pub fn shell_command(cwd: &std::path::Path, argv: &[String]) -> String {
     format!("cd {} && {}", shell_quote(&cwd.to_string_lossy()), shell_join(argv))
 }

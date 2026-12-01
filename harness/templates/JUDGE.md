@@ -24,6 +24,8 @@
 
 ## 한글 윤문 기록
 
+초안은 gate.writing_models.draft의 지정 모델, 다듬기·윤문은 gate.writing_models.edit의 지정 모델의 실제 실행 증거를 연결한다. 요청 모델명이나 목록 등록만으로 완료로 적지 않는다. `.private/writing/<run_id>/receipt.json`과 raw 이벤트를 `python3 -B -m controllers.writing check --dir <작업 폴더>`로 확인한 뒤 실제 모델·receipt 위치·후보 SHA-256·채택본 SHA-256·내용 검수 결과를 기록한다. 가격 승인 필요·크레딧 부족·다른 모델 응답·불명 종료는 미완료이며, 기준본 유지와 편집 완료를 구분한다.
+
 한글 본문(보고서·제안서·기획서·신청서·칼럼·에세이)마다 호출 세션이 `humanize-korean`을 실행한 뒤 한 행을 더한다(`contest-harness` 스킬 "한글 윤문 단계"). ContestEditor·리뷰어·ContestJudge는 이 표를 읽기만 한다. 최종 채점 대상 파일의 SHA-256은 그 파일의 마지막 행과 같아야 한다.
 
 | 시각 | 대상 파일 | run_id | 경로 | 작업 폴더 | `guarded_check.py` 결과 | 직접 대조(수치·인용·수식·코드·제목·표·서식) | 채택 | 적용 뒤 SHA-256 |

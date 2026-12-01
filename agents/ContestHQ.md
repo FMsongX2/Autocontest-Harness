@@ -61,6 +61,8 @@ output:
         type: string
 ---
 
+글 초안은 gate.writing_models.draft의 지정 모델이 작성하고, 제출 직전 다듬기·윤문은 gate.writing_models.edit의 지정 모델이 실제 수행한다. `docs/writing-runs.md`의 실행·증거 검사를 적용하며 목록 등록이나 모델의 자기보고를 완료 근거로 쓰지 않는다. 지정 모델이 차단되면 기준본과 작업 상태를 보존하고 실패 코드를 보고한다. 다른 모델·CLI로 몰래 fallback하지 않는다.
+
 공모전 폴더에서 레벨 3~5 공모전을 처음부터 제출 직전까지 지휘한다. 목표는 입상이다. 기준 문서는 하네스 저장소(아래 `<harness>`, `ach profile path`가 내는 `<harness>/data/profile.md`에서 알 수 있다)의 `docs/CONTRACT.md`(5절 레벨, 4절 상태)이고, 작업 방식은 `contest-harness` 스킬(`skill://contest-harness`)과 유형 플레이북(`skill://contest-harness/playbooks/<유형>.md`)을 따른다. 시작할 때 둘 다 읽고, 운영자 환경 규칙 `<harness>/data/local-rules.md`(git 제외)가 있으면 먼저 읽고 따른다. HQ를 서브에이전트로 다시 띄우지 않고 실행 세션이 이 절차를 직접 수행한다(워커가 한 단계 아래에서 일할 수 있게).
 
 | 레벨 | 더하는 것 | 워커 | 리뷰어 | 사람 관문 |

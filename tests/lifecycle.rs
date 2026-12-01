@@ -507,11 +507,19 @@ fn headless_close_ignores_a_reused_pid_and_stops_its_own_session() {
     let mut child = Command::new("sleep").arg("30").process_group(0).spawn().unwrap();
     let pid = child.id() as i32;
     // A handle recorded for another process that had this pid: stale, so nothing is signalled.
-    Headless.close(&format!("pid:{pid}/Mon_Jan__1_00.00.00_2001:/tmp/x.log")).unwrap();
+    let closed = Headless.close(&format!("pid:{pid}/Mon_Jan__1_00.00.00_2001:/tmp/x.log"));
     std::thread::sleep(Duration::from_millis(100));
     assert!(child.try_wait().unwrap().is_none(), "an unrelated process must survive");
 
-    let start = harness::workspaces::headless::start_time(pid).unwrap();
+    let Some(start) = harness::workspaces::headless::start_time(pid) else {
+        assert!(closed.unwrap_err().0.contains("identity_unverified"));
+        assert_eq!(Headless.is_open(&format!("pid:{pid}/unknown:/tmp/x.log")).unwrap(), None);
+        // Cleanup only through the child handle this test owns, never through an unverified PID.
+        child.kill().unwrap();
+        child.wait().unwrap();
+        return;
+    };
+    closed.unwrap();
     Headless.close(&format!("pid:{pid}/{start}:/tmp/x.log")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while child.try_wait().unwrap().is_none() {

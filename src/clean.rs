@@ -378,6 +378,15 @@ pub fn clean(entry: &mut Entry, ledger_path: &Path, opts: &Options) -> Result<Ou
     // Cleaned from inside its own session: closing that session stops this command, so it happens
     // last ([`run`]), after the folder, ledger and registry are done.
     let own = opts.own_session.as_deref() == Some(entry.id.as_str());
+    if own && let (Some(ws), Some(handle)) = (backend, handle) {
+        match ws.is_open(handle) {
+            Ok(Some(_)) => {}
+            _ => {
+                outcome.problems.push("자기 세션 identity를 확인하지 못해 폴더·기록을 정리하지 않는다".into());
+                return Ok(outcome);
+            }
+        }
+    }
     let when = if own { "(정리 기록을 저장한 뒤 마지막에)" } else { "" };
     if let (Some(ws), Some(h)) = (backend, handle) {
         outcome.actions.push(format!("세션 닫기{when}: {} {h}", ws.name()));

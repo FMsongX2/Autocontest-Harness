@@ -83,6 +83,13 @@ pub fn run() -> Vec<Check> {
     out.extend(data_files());
     out.extend(git_and_github(&config));
     out.extend(runner_and_workspace(&config, &root));
+    if config.workspace == "headless" && workspaces::headless::start_time(std::process::id() as i32).is_none() {
+        out.push(fail(
+            "process_identity",
+            "headless 프로세스 identity 관측을 사용할 수 없다",
+            "ps 실행·프로세스 관측이 허용된 환경에서 검증한다. identity 검사를 끄거나 다른 PID를 대신 종료하지 않는다",
+        ));
+    }
     out.push(agent_models(&config, &root));
     out.push(contests_root(&config));
     out.extend(user_profile());
@@ -104,9 +111,18 @@ const DOCS_ONLY: [&str; 7] = [
 ];
 
 fn version(root: &Path) -> Check {
-    let built = env!("ACH_GIT_SHA");
-    let release = env!("CARGO_PKG_VERSION");
+    checkout_version(root, env!("ACH_GIT_SHA"), env!("CARGO_PKG_VERSION"))
+}
+
+/// Compare the build commit with committed and uncommitted runtime inputs. A matching HEAD
+/// cannot prove that a binary includes local edits, even if it was compiled in this checkout.
+pub fn checkout_version(root: &Path, built: &str, release: &str) -> Check {
     match stdout_of("git", &["rev-parse", "--short=12", "HEAD"], Some(root)) {
+        Some(_) if runtime_changes(root) != Some(false) => warn(
+            "version",
+            "미커밋 실행 코드·지시문이 있거나 작업 트리 상태를 확인하지 못해 바이너리와의 일치를 확인할 수 없다",
+            "git diff와 추적되지 않는 파일을 검토하고, 보존된 변경을 포함한 빌드인지 확인한다",
+        ),
         Some(head) if head == built => ok("version", format!("{release} ({built})")),
         Some(head) if docs_only_since(root, built) => {
             ok("version", format!("{release} ({built}), 클론 {head}까지 바뀐 것은 문서뿐"))
@@ -120,6 +136,14 @@ fn version(root: &Path) -> Check {
         ),
         None => ok("version", format!("{release} ({built}), 클론이 git 저장소가 아니라 비교하지 않음")),
     }
+}
+
+/// Ignore personal state through Git's normal excludes; never refresh/write the index while
+/// diagnosing. Staged, unstaged and untracked runtime files all make the build unverifiable.
+fn runtime_changes(root: &Path) -> Option<bool> {
+    let mut args = vec!["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", "."];
+    args.extend(DOCS_ONLY);
+    stdout_of("git", &args, Some(root)).map(|text| !text.is_empty())
 }
 
 /// Whether the checkout differs from commit `built` in documentation only. False when `built` is not
@@ -140,7 +164,8 @@ fn platform() -> Check {
 
 fn data_files() -> Vec<Check> {
     let mut out = Vec::new();
-    match registry::read(|reg| Ok(reg.contests.len())) {
+    // Atomic registry files can be read without creating a lock file in a diagnostic command.
+    match registry::load(&paths::registry()).map(|reg| reg.contests.len()) {
         Ok(count) => out.push(ok("registry", format!("공모전 {count}건"))),
         Err(err) => out.push(fail("registry", err.0, "data/registry.json을 백업에서 되살리거나 고친다")),
     }
@@ -279,6 +304,12 @@ fn agent_models(config: &Config, root: &Path) -> Check {
 
 fn contests_root(config: &Config) -> Check {
     let dir = config.contests_root();
+    contests_root_check(&dir)
+}
+
+/// Inspect the directory without a write probe, which could overwrite an existing file or a
+/// symlink target. Existence is not a claim about ACLs, free space, or future write success.
+pub fn contests_root_check(dir: &Path) -> Check {
     if !dir.is_dir() {
         return warn(
             "contests_root",
@@ -286,14 +317,7 @@ fn contests_root(config: &Config) -> Check {
             format!("mkdir -p {} (또는 contests_root를 고친다)", dir.display()),
         );
     }
-    let probe = dir.join(".harness-doctor-probe");
-    match std::fs::write(&probe, b"") {
-        Ok(()) => {
-            let _ = std::fs::remove_file(&probe);
-            ok("contests_root", dir.display().to_string())
-        }
-        Err(err) => fail("contests_root", format!("{}에 쓸 수 없다: {err}", dir.display()), "폴더 권한을 고친다"),
-    }
+    ok("contests_root", format!("{} 존재함; 쓰기 가능 여부는 검사하지 않음", dir.display()))
 }
 
 fn user_profile() -> Vec<Check> {

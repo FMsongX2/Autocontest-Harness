@@ -38,7 +38,7 @@ enum Command {
     Contract,
     /// Run a managed controller or its brief/preset maintenance command.
     Controller {
-        #[arg(value_parser = ["approve", "queue", "briefs", "preset"])]
+        #[arg(value_parser = ["approve", "queue", "briefs", "preset", "status"])]
         mode: String,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -598,7 +598,7 @@ fn run(cli: &Cli) -> Result<u8> {
                     "protocol": harness::CONTROL_PROTOCOL,
                     "version": env!("CARGO_PKG_VERSION"),
                     "capabilities": ["readiness", "reconcile", "checkpoint", "recover", "rules", "evaluation",
-                        "submission_transactions", "managed_controllers", "new_work_freeze"]
+                        "submission_transactions", "managed_controllers", "new_work_freeze", "omp_only", "workflow_evidence"]
                 }),
                 None,
             )?;
@@ -1340,6 +1340,9 @@ fn approval_status(cfg: &config::Config, entry: &Entry) -> Result<Value> {
     }
     status["eligible"] = json!(status["eligible"] == true && reasons.is_empty());
     status["reasons"] = json!(reasons);
+    status["blocking_groups"] = readiness::blocking_groups(entry, &status["reasons"]);
+    status["quality_verdict"] = status["latest_final"]["verdict"].clone();
+    status["persona_policy"] = json!({"transition_exception_grants_delegated_approval": false});
     status["allow_personalization"] = json!(
         (covered && cfg.delegation.allow_personalization)
             || (status["submit_approval_valid"] == true && !delegated_approval(entry))

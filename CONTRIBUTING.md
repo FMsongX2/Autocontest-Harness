@@ -2,7 +2,7 @@
 
 # Contributing
 
-Pull requests are welcome. Two kinds of extension have a fixed shape: a **runner adapter**, which lets the harness drive another agent harness, and a **source**, which collects listings from another site. This file covers both. The interface contract is [docs/CONTRACT.md](docs/CONTRACT.md); section 10 has the runner interface.
+Pull requests are welcome. The **omp runner** has a fixed execution contract; **sources** collect listings from other sites. This file covers both. The interface contract is [docs/CONTRACT.md](docs/CONTRACT.md); section 10 has the runner interface.
 
 ## Ground rules
 
@@ -13,18 +13,7 @@ Pull requests are welcome. Two kinds of extension have a fixed shape: a **runner
 
 ## Adding a runner adapter
 
-The core ships two adapters: `omp`, the one that has run contests end to end, and `claude` (Claude Code), which Claude Code wrote from this guide and which has run the scheduled job (collection and a gate decision by the `ContestGate` subagent) but no interactive contest session. An adapter for another harness (Codex, pi, or your own) is a Rust module that implements the `Runner` trait in [src/runners/mod.rs](src/runners/mod.rs).
-
-Earlier versions carried unverified adapters for pi, Claude Code, Codex, and dsh. Claude Code has since been rewritten in the core and the rest were removed, but their code is a reasonable starting point:
-
-```bash
-git show bf05366:src/runners/codex.rs    # also pi.rs, dsh.rs
-git show bf05366:tests/backends.rs       # their command-line and install tests
-```
-
-### 1. Implement `Runner`
-
-Create `src/runners/<name>.rs` with a unit struct and `impl Runner for <Struct>`. [src/runners/omp.rs](src/runners/omp.rs) is the reference implementation.
+The execution boundary is omp-only; do not add another CLI adapter. Extend models, providers and presets inside omp. The following tables document maintenance of the existing omp adapter.
 
 | Method | Default | What it must do |
 |---|---|---|
@@ -38,7 +27,7 @@ Create `src/runners/<name>.rs` with a unit struct and `impl Runner for <Struct>`
 | `interactive(spec)` | none | A command for a session with a TTY that starts by reading the instructions |
 | `oneshot(spec)` | none | A command that runs the instructions once without a TTY and exits. The `headless` workspace and `ach autorun` use it |
 | `session_records(cwd)` | `None` | Saved sessions of this harness whose working directory is `cwd`, as ids `restore` accepts, newest first. `None` when the adapter cannot list them; `ach restart` and `ach resume` then need an explicit `--restore <UUID>` |
-| `restore(spec, id, message, interactive)` | refuses | A command that reopens saved session `id` (a UUID, checked with `runners::valid_session_id`) in `spec.cwd` with the spec's preset, model, system addition and `runner_args`, then sends `message` as the next turn. `interactive` is `false` for workspaces without a TTY. Refuse if the harness cannot restore; `ach restart`/`resume` never fall back to a fresh session silently. omp uses `--restore <id>`, Claude Code `--resume <id>` |
+| `restore(spec, id, message, interactive)` | refuses | A command that reopens saved session `id` (a UUID, checked with `runners::valid_session_id`) in `spec.cwd` with the spec's preset, model, system addition and `runner_args`, then sends `message` as the next turn. `interactive` is `false` for workspaces without a TTY. Refuse if the harness cannot restore; `ach restart`/`resume` never fall back to a fresh session silently. omp uses `--restore <id>` |
 | `install(root)` | none | Install the agents, the skill, and, where the harness has one, an extension package from the checkout at `root`. Idempotent. One human-readable line per action |
 | `installed(root)` | `None` | Whether the harness agents, skill, and extension are installed for the checkout at `root`: `Some(true)` or `Some(false)`, or `None` when the adapter cannot tell. `ach doctor` reports it. The omp adapter checks that `omp plugin list --json` has an enabled `contest-harness` package that resolves to `root` |
 | `apply_agent_models(models)` | refuses any `Some`; all `None` is a no-op | Apply `agent_models` from the config (agent name to `Some(selector)` in this harness's model syntax, or `None` to remove a choice the harness applied before) where the harness reads per-agent models. `ach install` calls it for the configured runner only. Touch only the agents named in `models`, leave every other setting alone, and return one human-readable line per action. Idempotent. The omp adapter merges the names into omp's global `task.agentModelOverrides` (`omp config get`, then `omp config set`) |
@@ -51,7 +40,7 @@ Create `src/runners/<name>.rs` with a unit struct and `impl Runner for <Struct>`
 | Field | Meaning | How to pass it |
 |---|---|---|
 | `cwd` | The contest folder or the repository root | Workspaces already run `cd <cwd> && <command>`. Pass it as well if the harness has a working-directory flag |
-| `prompt_file` | The instructions the agent reads before anything else | As a file reference if the harness supports one (`claude` passes an `@<path>` mention), otherwise inline with `runners::prompt_text`. Under `ach launch --dry-run` the file may not exist |
+| `prompt_file` | The instructions the agent reads before anything else | As a file reference if the harness supports one (omp accepts an `@<path>` reference), otherwise inline with `runners::prompt_text`. Under `ach launch --dry-run` the file may not exist |
 | `prompt` | The same instructions in memory, when the caller has them (`ach launch`) | Do not read it directly: `runners::prompt_text` returns it and reads `prompt_file` only when it is `None` |
 | `first_message` | The first user message, telling the agent to follow the instructions | May be left out when the instructions themselves are the first message |
 | `system_append` | The persona and main role, for the main session (`ach chat`) only | As a system-prompt file or text (`runners::system_text`). Contest sessions and scheduled runs always get `None`, so nothing persona-related may appear then |
@@ -61,9 +50,9 @@ Create `src/runners/<name>.rs` with a unit struct and `impl Runner for <Struct>`
 
 <p>Table 2. <code>Spec</code> fields</p>
 
-### 2. Register it
+### 2. Preserve the execution boundary
 
-In `src/runners/mod.rs`, add `pub mod <name>;` and append `&<name>::<Struct>` to `ALL`. If the harness needs fixed flags to work unattended (a permission mode, a sandbox setting), add a default `runner_args` entry in `defaults()` in [src/config.rs](src/config.rs).
+Keep only omp in `runners::ALL`. Preserve rejection tests for non-omp launch, restore, scheduled execution and installation.
 
 ### 3. Agents, skill, and extension
 
@@ -78,7 +67,7 @@ In `src/runners/mod.rs`, add `pub mod <name>;` and append `&<name>::<Struct>` to
   - both commands start with `binary()`;
   - the instructions reach the agent (the prompt path or its text is in the command);
   - `runner_args` are passed unchanged and in order;
-  - the system-prompt addition appears only when `system_append` is set;
+  - the persona/main-role addition appears only when `system_append` is set; otherwise the addition is the neutral omp execution policy;
   - the one-shot command differs from the interactive one;
   - `preset_file()` refuses when `presets()` is `false`.
 - Add a test with the exact interactive and one-shot command lines for a full and a bare `Spec`, like `omp_commands`.

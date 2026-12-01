@@ -4,7 +4,7 @@
 
 Autocontest-Harness는 접수 중인 공모전을 찾고 참가 자격을 확인한 뒤, 공모전마다 코딩 에이전트를 띄워 사용자가 제출만 하면 되는 단계까지 작업을 진행한다.
 
-사용자는 에이전트 세션 하나, 곧 메인 세션과 대화하고, 나머지는 메인 세션이 돌린다. 그 밑에는 에이전트 지시문 묶음과 하네스 코어 `ach`가 있다. `ach`는 에이전트가 부르는 Rust 바이너리 하나로, 공모전 레지스트리를 로컬에 두고, 공모전 하나하나를 정해진 상태 순서대로 옮기고, 승인·점수·페르소나 관문을 지키고, 에이전트 세션을 띄운다. 에이전트는 공식 공고를 읽고 작업을 계획해 결과물을 만든다. 세션은 러너 어댑터를 거쳐 에이전트 하네스에서 돌고(코어에는 omp와 Claude Code 어댑터가 들어 있고, 다른 하네스의 어댑터는 pull request로 더한다), 작업 환경 네 가지(Orca, tmux, 백그라운드 프로세스, 현재 터미널) 가운데 하나에서 돌린다. 제출은 하네스가 대신 하지 않는다.
+사용자는 에이전트 세션 하나, 곧 메인 세션과 대화하고, 나머지는 메인 세션이 돌린다. 그 밑에는 에이전트 지시문 묶음과 하네스 코어 `ach`가 있다. `ach`는 에이전트가 부르는 Rust 바이너리 하나로, 공모전 레지스트리를 로컬에 두고, 공모전 하나하나를 정해진 상태 순서대로 옮기고, 승인·점수·페르소나 관문을 지키고, 에이전트 세션을 띄운다. 에이전트는 공식 공고를 읽고 작업을 계획해 결과물을 만든다. 세션은 러너 어댑터를 거쳐 에이전트 하네스에서 돌고(omp만 사용하며 모델과 공급자는 omp 내부에서 선택한다), 작업 환경 네 가지(Orca, tmux, 백그라운드 프로세스, 현재 터미널) 가운데 하나에서 돌린다. 제출은 하네스가 대신 하지 않는다.
 
 저장소: https://github.com/FMsongX2/Autocontest-Harness. 명령·상태·파일 형식·백엔드 같은 인터페이스 계약은 [docs/CONTRACT.md](docs/CONTRACT.md)에 있다.
 
@@ -53,7 +53,7 @@ Autocontest-Harness는 접수 중인 공모전을 찾고 참가 자격을 확인
 <p>그림 2. 구성 요소와 서로 부르는 관계</p>
 
 - **Rust 코어 `ach`**(`src/`). 바이너리 하나가 레지스트리, 수집기, 중복 판정, 게이트 기록, 라우팅, 용량 계산, 보드, 페르소나 검사, 세션 실행을 맡는다. 에이전트가 부르고, 사용자 `PATH`에는 설치하지 않는다. 부르는 도구(`git`, `gh`, 러너·작업 환경 CLI) 말고는 실행 시 의존성이 없다. 외부 명령(`git`, `gh`, `orca`, `tmux`, `omp usage`, `launchctl`, `crontab`, `ps`)은 따로 만든 프로세스 그룹에서 제한 시간(네트워크 120초, 로컬 30초)을 두고 돌리며, 시간을 넘기면 끝낸다. git은 `GIT_TERMINAL_PROMPT=0`과 batch 모드 SSH로 돌려 암호 입력을 기다리지 않는다.
-- **러너 어댑터**(`src/runners/`). `Runner` trait이 에이전트 하네스와 맞닿는 인터페이스다. 대화형 명령, 한 번 실행 명령, 서브에이전트·모델 프리셋 지원 여부, Orca에서 띄울 에이전트, 하네스 에이전트·스킬·확장 설치법을 정한다. 코어에는 `omp`와 `claude`(Claude Code) 어댑터가 들어 있고, 다른 하네스의 어댑터는 pull request로 받는다([러너 어댑터 추가](#러너-어댑터-추가) 참고).
+- **omp 러너**(`src/runners/`). 공모전·메인·정기 실행과 복원은 omp만 호출한다. 모델·프리셋·공급자 선택은 omp 내부에서 처리한다.
 - **작업 환경**(`src/workspaces/`): `orca`, `tmux`, `headless`, `terminal`. 작업 환경마다 공모전별 작업 공간 만들기, 그 안에서 세션 열기, 화면이나 로그 끝 읽기를 안다.
 - **omp 확장 패키지**(`package.json`, `extensions/contest-harness.ts`, `commands/`, `skills/`, `agents/`). omp에 `/contest` 명령을 더한다.
 
@@ -64,7 +64,7 @@ Autocontest-Harness는 접수 중인 공모전을 찾고 참가 자격을 확인
 - macOS 또는 Linux. Windows는 지원하지 않는다.
 - 커밋 작성자 정보(`git config --global user.name`과 `user.email`)를 설정한 `git`. `route`가 공모전 폴더마다 첫 커밋을 만든다.
 - GitHub CLI `gh`: `github_org`(기본값은 자기 계정)에 private 저장소를 만들 수 있는 계정으로 로그인해 둔다(`gh auth login`).
-- `PATH`에 [omp](https://github.com/can1357/oh-my-pi) 또는 [Claude Code](https://github.com/anthropics/claude-code)(`claude`). 코어에 어댑터가 있는 에이전트 하네스다. 공모전 세션을 처음부터 끝까지 돌려 본 것은 omp다. 다른 하네스는 어댑터부터 있어야 한다([러너 어댑터 추가](#러너-어댑터-추가) 참고).
+- `PATH`에 [omp](https://github.com/can1357/oh-my-pi). 에이전트 실행에 허용된 유일한 CLI다.
 - 공모전 세션의 작업 환경: [Orca](https://github.com/stablyai/orca)와 `orca` CLI(기본값) 또는 `tmux`. `headless`는 따로 필요한 것이 없다.
 - Rust 1.89 이상(`cargo`). 소스에서 빌드할 때만 필요하다.
 
@@ -80,7 +80,7 @@ scripts/install.sh
 
 ### 2. 설정
 
-클론 폴더에서 코딩 에이전트(omp나 Claude Code)를 열고 이렇게 말한다.
+클론 폴더에서 omp를 열고 이렇게 말한다.
 
 > INIT.md를 읽고 설정해 줘.
 
@@ -120,7 +120,6 @@ bin/ach doctor
 ```bash
 bin/ach schedule remove      # 다른 스케줄러에도 작업이 있으면 --scheduler <이름>을 붙여 한 번 더
 omp plugin uninstall contest-harness                                     # omp
-rm -r ~/.claude/agents/contest-harness ~/.claude/skills/contest-harness  # Claude Code
 ```
 
 그다음 클론을 지운다.
@@ -132,11 +131,10 @@ rm -r ~/.claude/agents/contest-harness ~/.claude/skills/contest-harness  # Claud
 | 어댑터 | 서브에이전트 | 모델 프리셋 | 시스템 프롬프트(메인 세션) | 한 번 실행 명령 | Orca automation 에이전트 | `ach install` |
 |---|---|---|---|---|---|---|
 | `omp` | 있음(`task` 도구) | `preset_by_level`: omp `modelPresets`를 실행마다 만드는 `--config` 덮개로 | `--append-system-prompt` | `omp -p` | `omp` | `omp plugin link <저장소>`. 예전 파일별 설치가 남긴 심볼릭 링크는 지운다. `agent_models`를 omp의 `task.agentModelOverrides`에 합친다 |
-| `claude` | 있음(`Agent` 도구, 에이전트를 서브에이전트 파일로 설치) | 없음. `model_by_level`을 `--model`로 | `--append-system-prompt`(본문) | `claude -p` | `claude` | `agents/*.md`를 `~/.claude/agents/contest-harness/`의 서브에이전트 파일로 변환하고 스킬을 `~/.claude/skills/`에 링크한다. `agent_models`는 그 파일의 `model` 필드에 쓴다 |
 
 <p>표 1. 코어에 든 러너 어댑터</p>
 
-서브에이전트가 없는 하네스에서는 `ach launch`가 실행 지시문 끝에, 서브에이전트로 하라는 단계를 같은 세션에서 차례로 수행하라는 절을 덧붙인다. 공모전 세션에는 시스템 프롬프트를 덧붙이지 않으므로 페르소나가 들어가지 않는다. `runner_args.<이름>`은 그 어댑터의 모든 명령에 붙일 고정 인자이고, `model_by_level`은 프리셋이 없을 때 레벨별 모델을 넘긴다.
+서브에이전트가 없는 하네스에서는 `ach launch`가 실행 지시문 끝에, 서브에이전트로 하라는 단계를 같은 세션에서 차례로 수행하라는 절을 덧붙인다. 공모전 세션에는 중립적인 omp 실행 경계만 시스템 추가로 전달하며 메인 세션의 페르소나는 넣지 않는다. `runner_args.<이름>`은 그 어댑터의 모든 명령에 붙일 고정 인자이고, `model_by_level`은 프리셋이 없을 때 레벨별 모델을 넘긴다.
 
 | 작업 환경 | 대화형 | `route`가 만드는 것 | `launch`가 세션을 띄우는 방식 | `peek` |
 |---|---|---|---|---|
@@ -164,7 +162,7 @@ ach config set agent_models.ContestJudge null                # 다음 ach instal
 
 ### 러너 어댑터 추가
 
-코어에는 어댑터가 둘 들어 있다. omp 어댑터로는 공모전을 처음부터 끝까지 실제로 돌렸다. Claude Code 어댑터(`claude`)는 Claude Code가 [CONTRIBUTING_ko.md](CONTRIBUTING_ko.md)를 따라 직접 썼고, 정기 실행을 headless로 돌려 봤다. 공모전 하나를 수집했고 `ContestGate` 서브에이전트가 게이트 판정을 기록했다. 대화형 공모전 세션은 아직 돌려 보지 않았다([한계](#한계) 참고). 다른 에이전트 하네스(Codex, pi, 직접 만든 하네스)로 돌리려면 `src/runners/<이름>.rs`에 `Runner` trait을 구현하고 `runners::ALL`에 한 줄 더한 뒤 pull request를 보낸다. `tests/backends.rs`의 계약 테스트 `every_adapter_keeps_the_runner_contract`가 등록된 어댑터마다 돈다. trait 메서드, 어댑터가 지킬 규칙, pull request에 담을 것은 [CONTRIBUTING_ko.md](CONTRIBUTING_ko.md)에 있다. 예전 버전에는 검증하지 않은 pi·Codex·dsh 어댑터(와 예전 Claude Code 어댑터)가 있었고, 그 코드는 커밋 `bf05366`의 `src/runners/`에 남아 있어 출발점으로 쓸 수 있다.
+에이전트 실행은 omp 하나로 제한한다. 새 모델·공급자·프리셋은 omp 내부 설정으로 추가하며 다른 CLI 어댑터를 등록하지 않는다. `Runner` trait은 omp와 작업 환경 사이의 기존 계약을 유지한다.
 
 ## 메인 인터페이스와 페르소나
 
@@ -292,7 +290,7 @@ ach config set agent_models.ContestJudge null                # 다음 ach instal
 ## 한계
 
 - **한국어로, 국내 공모전용으로 쓰였다.** 에이전트 지시문, 스킬, 플레이북, 템플릿, 페르소나, 계약은 한국어로 쓰여 있고 국내 공모전을 대상으로 한다. CLI 메시지와 `BOARD.md`도 한국어다. HWP 파일을 다룰 도구(한컴독스 등)를 전제한다. 운영자 환경에 따른 규칙(도우미 스크립트, 계산 서버, 폴더 관례)은 저장소에 없다. 자기 규칙은 `data/local-rules.md`에 적으면 에이전트가 먼저 읽는다.
-- **코어의 러너 어댑터는 둘이고, 공모전 세션을 돌려 본 것은 omp뿐이다.** Claude Code 어댑터(`claude`)로는 정기 실행을 headless(`claude -p --permission-mode auto`)로 돌려 봤다. 공모전 하나를 수집했고 `ContestGate` 서브에이전트가 게이트 판정을 기록했다. Orca나 tmux의 공모전 세션, `ach chat --runner claude`, `agent_models`로 에이전트마다 정한 모델, `claude` 에이전트를 쓰는 Orca automation, ContestHQ의 작업자 묶음 실행(레벨 3 이상)은 돌려 보지 않았다. 에이전트는 omp 기준으로 쓰였다. Claude Code에서는 `model: inherit`로 시작하고(`@task`·`@slow` 같은 모델 역할은 대응이 없으니 `agent_models`로 에이전트마다 정한다), `preset_by_level`은 없고, `/contest` 명령 패키지도 없다. Claude Code의 서브에이전트는 서브에이전트를 띄우지 못한다(ContestHQ는 메인 세션으로 돌아 문제가 없을 것이나 시험하지 않았다). `todo` 도구는 일부 모델에만 있는 Claude Code의 작업 목록 도구로 옮긴다. 셸을 쓰는 에이전트라면 [INIT.md](INIT.md)로 하네스를 설정할 수 있지만, 공모전 세션을 띄우려면 그 하네스의 어댑터를 pull request로 더해야 한다([CONTRIBUTING_ko.md](CONTRIBUTING_ko.md)).
+- **omp 전용 실행.** 비-omp 세션 기록은 보존하지만 재개하지 않는다. omp가 없거나 지정 모델을 사용할 수 없으면 다른 에이전트 CLI로 우회하지 않고 제한을 보고한다.
 - **토큰 속도는 omp에서 읽는다.** `budget`과 `capacity`는 `omp usage --json`을 읽는다. omp가 없으면 메모리와 개수 상한만 적용한다.
 - **headless 세션에는 답할 수 없다.** `headless`는 TTY 없이 러너의 한 번 실행 명령을 돌린다. 세션 안에서 콘셉트나 계획 승인이 필요한 공모전은 `orca`나 `tmux`를 쓴다.
 - **페르소나 검사는 텍스트만 읽는다.** HWP·PDF 같은 이진 형식의 안쪽은 보지 못하고, 데이터·빌드 폴더와 4MB 넘는 파일은 건너뛴다. 최종 결과물의 텍스트는 `ContestJudge`가 따로 확인한다.

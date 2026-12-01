@@ -190,6 +190,86 @@ fn doctor_ignores_commits_that_change_only_documentation() {
     assert!(!harness::doctor::docs_only_since(&dir, "0123456789ab"), "a commit the clone does not have");
 }
 
+#[test]
+fn doctor_reports_uncommitted_runtime_inputs_even_when_head_matches() {
+    use harness::doctor::{Level, checkout_version};
+    let dir = scratch("doctor-dirty");
+    git_in(&dir, &["init", "-q", "-b", "main"]);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(dir.join(".gitignore"), "data/\n").unwrap();
+    git_in(&dir, &["add", "-A"]);
+    git_in(&dir, &["commit", "-q", "-m", "build"]);
+    let built = git_in(&dir, &["rev-parse", "--short=12", "HEAD"]);
+    assert_eq!(checkout_version(&dir, &built, "test").level, Level::Ok);
+    std::fs::write(dir.join("README.md"), "documentation\n").unwrap();
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    std::fs::write(dir.join("data/config.json"), "{}\n").unwrap();
+    assert_eq!(checkout_version(&dir, &built, "test").level, Level::Ok);
+    std::fs::write(dir.join("src/main.rs"), "fn main() { todo!() }\n").unwrap();
+    assert_eq!(checkout_version(&dir, &built, "test").level, Level::Warn, "unstaged code");
+    git_in(&dir, &["add", "src/main.rs"]);
+    assert_eq!(checkout_version(&dir, &built, "test").level, Level::Warn, "staged code");
+    git_in(&dir, &["commit", "-q", "-m", "changed"]);
+    let built = git_in(&dir, &["rev-parse", "--short=12", "HEAD"]);
+    std::fs::create_dir_all(dir.join("scripts")).unwrap();
+    std::fs::write(dir.join("scripts/new-helper.sh"), "true\n").unwrap();
+    let index = std::fs::read(dir.join(".git/index")).unwrap();
+    let index_modified = std::fs::metadata(dir.join(".git/index")).unwrap().modified().unwrap();
+    assert_eq!(checkout_version(&dir, &built, "test").level, Level::Warn, "untracked helper");
+    assert_eq!(std::fs::read(dir.join(".git/index")).unwrap(), index);
+    assert_eq!(std::fs::metadata(dir.join(".git/index")).unwrap().modified().unwrap(), index_modified);
+}
+
+#[test]
+fn doctor_directory_check_preserves_existing_probe_and_symlink_target() {
+    use harness::doctor::{Level, contests_root_check};
+    let root = scratch("doctor-probe");
+    let dir = root.join("contests");
+    std::fs::create_dir(&dir).unwrap();
+    let probe = dir.join(".harness-doctor-probe");
+    std::fs::write(&probe, b"existing file").unwrap();
+    assert_eq!(contests_root_check(&dir).level, Level::Ok);
+    assert_eq!(std::fs::read(&probe).unwrap(), b"existing file");
+    std::fs::remove_file(&probe).unwrap();
+    let target = root.join("other-file");
+    std::fs::write(&target, b"must survive").unwrap();
+    std::os::unix::fs::symlink(&target, &probe).unwrap();
+    assert_eq!(contests_root_check(&dir).level, Level::Ok);
+    assert!(probe.is_symlink());
+    assert_eq!(std::fs::read(&target).unwrap(), b"must survive");
+    assert_eq!(contests_root_check(&root.join("missing")).level, Level::Warn);
+    assert!(!root.join("missing").exists());
+}
+
+#[test]
+fn doctor_creates_no_registry_lock_or_probe_in_an_existing_data_directory() {
+    let root = checkout("doctor-read-only");
+    let contests = root.join("contests");
+    std::fs::create_dir(&contests).unwrap();
+    std::fs::write(
+        root.join("data/config.json"),
+        json!({"contests_root": contests, "workspace": "headless"}).to_string(),
+    )
+    .unwrap();
+    let registry = root.join("data/registry.json");
+    std::fs::write(&registry, "{\"version\":1,\"contests\":{}}\n").unwrap();
+    let before = std::fs::read(&registry).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ach"))
+        .args(["doctor", "--json"])
+        .env("ACH_HOME", &root)
+        .env("HOME", &root)
+        .env("PATH", root.join("no-executables"))
+        .env_remove("ACH_SESSION")
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(report["checks"].as_array().unwrap().iter().any(|c| c["name"] == "registry" && c["level"] == "ok"));
+    assert_eq!(std::fs::read(&registry).unwrap(), before);
+    assert!(!root.join("data/registry.lock").exists());
+    assert!(!contests.join(".harness-doctor-probe").exists());
+}
+
 /// A checkout with the repository's prompts and agents and its own empty `data/`.
 fn checkout(name: &str) -> PathBuf {
     let base = scratch(name);

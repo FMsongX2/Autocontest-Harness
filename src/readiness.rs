@@ -198,6 +198,190 @@ struct Fields {
     needs_user_input: bool,
     blockers: Vec<String>,
     followup_required: bool,
+    blocker_details: Vec<Value>,
+}
+
+fn stable_code(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}
+
+/// Required evidence is a separate gate contract, not inferred from the latest quality score.
+pub fn required_ids(gate: &Value) -> Result<Vec<&str>> {
+    if let Some(models) = gate.get("writing_models") {
+        let Some(roles) = models.as_object() else {
+            bail!("writing_models는 역할별 모델 패턴 객체여야 한다")
+        };
+        for (role, patterns) in roles {
+            if !["draft", "edit"].contains(&role.as_str())
+                || patterns.as_array().is_none_or(|items| {
+                    items.is_empty() || items.iter().any(|p| p.as_str().is_none_or(|s| !valid_model_pattern(s)))
+                })
+            {
+                bail!("writing_models 역할·패턴이 잘못됐다")
+            }
+        }
+    }
+    let mut ids = Vec::new();
+    if let Some(raw) = gate.get("required_evidence") {
+        let Some(items) = raw.as_array() else { bail!("required_evidence는 코드 배열이어야 한다") };
+        for item in items {
+            let Some(id) = item.as_str().filter(|id| stable_code(id)) else {
+                bail!("required_evidence 코드가 잘못됐다")
+            };
+            if ids.contains(&id) {
+                bail!("required_evidence 코드가 중복됐다")
+            }
+            ids.push(id);
+        }
+    }
+    let disclosure = gate.get("ai_disclosure");
+    if let Some(rule) = disclosure {
+        if !rule.get("required").is_some_and(Value::is_boolean) {
+            bail!("ai_disclosure.required는 true/false여야 한다")
+        }
+        if rule["required"] == true {
+            if rule.get("source").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
+                bail!("AI 고지 요구에는 공고·서식 근거(source)가 필요하다")
+            }
+            if !ids.contains(&"ai_disclosure") {
+                ids.push("ai_disclosure");
+            }
+        }
+    }
+    if ids.contains(&"ai_disclosure") && disclosure.is_none_or(|r| r["required"] != true) {
+        bail!("공고·서식의 고지 요구 없이 ai_disclosure 관문을 만들 수 없다")
+    }
+    for (id, role) in [("draft_execution", "draft"), ("editor_execution", "edit")] {
+        if ids.contains(&id)
+            && gate.get("writing_models").and_then(|m| m.get(role)).and_then(Value::as_array).is_none_or(Vec::is_empty)
+        {
+            bail!("{id} 요구에는 writing_models.{role} 설정이 필요하다")
+        }
+    }
+    Ok(ids)
+}
+
+fn valid_model_pattern(pattern: &str) -> bool {
+    !pattern.is_empty()
+        && pattern.len() <= 160
+        && pattern.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./:*-".contains(&b))
+}
+
+fn model_matches(pattern: &str, model: &str) -> bool {
+    valid_model_pattern(pattern)
+        && regex::Regex::new(&format!("^{}$", regex::escape(pattern).replace("\\*", ".*")))
+            .is_ok_and(|r| r.is_match(model))
+}
+
+/// Validate the bounded helper's local transport evidence, not a quality score or self-claim.
+fn writing_evidence_valid(entry: &Entry, files: &Value, stage: &str) -> bool {
+    let verify = || -> Option<()> {
+        let (_, root) = folder(entry).ok()?;
+        let artifacts = files.as_array()?;
+        let receipts: Vec<_> = artifacts
+            .iter()
+            .filter_map(|a| a["path"].as_str())
+            .filter(|p| Path::new(p).file_name().is_some_and(|n| n == "receipt.json"))
+            .collect();
+        if receipts.len() != 1 {
+            return None;
+        }
+        let path = resolve(&root, receipts[0]).ok()?;
+        let parent = path.parent()?;
+        let receipt: Value = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+        if receipt["version"] != 1
+            || receipt["stage"] != stage
+            || receipt["runner"] != "omp"
+            || receipt["code"] != "candidate_generated"
+            || receipt["returncode"] != 0
+        {
+            return None;
+        }
+        if receipt["contest_id"] != entry.id || receipt["revision"] != json!(registry::revision(entry)) {
+            return None;
+        }
+        let requested = receipt["requested_model"].as_str()?;
+        let patterns = entry.gate.as_ref()?.get("writing_models")?.get(stage)?.as_array()?;
+        if patterns.is_empty()
+            || !patterns.iter().any(|p| p.as_str().is_some_and(|p| model_matches(p, requested)))
+            || receipt["allowed_models"] != json!(patterns)
+            || receipt["observed_models"] != json!([requested])
+        {
+            return None;
+        }
+        for (file, key) in [
+            ("input.md", "input_sha256"),
+            ("prompt.md", "prompt_sha256"),
+            ("stdout.jsonl", "stdout_sha256"),
+            ("stderr.log", "stderr_sha256"),
+            ("writing-models.json", "model_policy_sha256"),
+            ("candidate.md", "candidate_sha256"),
+        ] {
+            let file_path = parent.join(file);
+            let relative = file_path.strip_prefix(&root).ok()?.to_str()?;
+            let checked = resolve(&root, relative).ok()?;
+            let hash = sha256_file(&checked).ok()?;
+            if receipt[key].as_str()? != hash || !artifacts.iter().any(|a| a["path"] == relative && a["sha256"] == hash)
+            {
+                return None;
+            }
+        }
+        let policy_models: Value =
+            serde_json::from_slice(&std::fs::read(parent.join("writing-models.json")).ok()?).ok()?;
+        if policy_models != json!(patterns) {
+            return None;
+        }
+        let policy_path = parent.join("omp-policy.json");
+        let rel = policy_path.strip_prefix(&root).ok()?.to_str()?;
+        let policy_path = resolve(&root, rel).ok()?;
+        let policy_hash = sha256_file(&policy_path).ok()?;
+        if !artifacts.iter().any(|a| a["path"] == rel && a["sha256"] == policy_hash) {
+            return None;
+        }
+        let policy: Value = serde_json::from_slice(&std::fs::read(policy_path).ok()?).ok()?;
+        for key in ["enabled", "modelFallback", "usageAwareFallback"] {
+            if policy["retry"][key] != false {
+                return None;
+            }
+        }
+        if policy["contextPromotion"]["enabled"] != false {
+            return None;
+        }
+        let trace = std::fs::read_to_string(parent.join("stdout.jsonl")).ok()?;
+        let mut messages = Vec::new();
+        let mut ended = false;
+        for line in trace.lines() {
+            let event: Value = serde_json::from_str(line).ok()?;
+            ended |= event["type"] == "agent_end";
+            if event["type"] == "message_end" && event["message"]["role"] == "assistant" {
+                messages.push(event["message"].clone());
+            }
+        }
+        if !ended || messages.len() != 1 || messages[0]["stopReason"] != "stop" {
+            return None;
+        }
+        let message = &messages[0];
+        if format!("{}/{}", message["provider"].as_str()?, message["model"].as_str()?) != requested {
+            return None;
+        }
+        let content = message["content"].as_array()?;
+        if content.iter().any(|p| p["type"] == "toolCall") {
+            return None;
+        }
+        let text = content
+            .iter()
+            .filter(|p| p["type"] == "text")
+            .map(|p| p["text"].as_str())
+            .collect::<Option<Vec<_>>>()?
+            .join("\n");
+        if text.trim().is_empty() || std::fs::read(parent.join("candidate.md")).ok()? != text.as_bytes() {
+            return None;
+        }
+        Some(())
+    };
+    verify().is_some()
 }
 
 fn fields(entry: &Entry, raw: &Value) -> Result<Fields> {
@@ -216,11 +400,47 @@ fn fields(entry: &Entry, raw: &Value) -> Result<Fields> {
             _ => bail!("{}: blockers의 항목은 비어 있지 않은 문자열이어야 한다", entry.id),
         }
     }
+    let mut details = Vec::new();
+    if let Some(raw_details) = object.get("blocker_details") {
+        let Some(items) = raw_details.as_array() else { bail!("blocker_details는 배열이어야 한다") };
+        let mut seen = Vec::new();
+        for detail in items {
+            let Some(index) = detail.get("index").and_then(Value::as_u64).filter(|i| (*i as usize) < blockers.len())
+            else {
+                bail!("blocker_details.index는 blockers의 항목을 가리켜야 한다")
+            };
+            let Some(code) = detail.get("code").and_then(Value::as_str).filter(|c| stable_code(c)) else {
+                bail!("blocker_details.code는 안정된 코드여야 한다")
+            };
+            let Some(owner) = detail
+                .get("owner")
+                .and_then(Value::as_str)
+                .filter(|s| ["user_decision", "agent_action", "provider_block"].contains(s))
+            else {
+                bail!("blocker_details.owner가 잘못됐다")
+            };
+            if seen.contains(&index) {
+                bail!("blocker_details.index가 중복됐다")
+            }
+            if code.starts_with("ai_disclosure")
+                && entry
+                    .gate
+                    .as_ref()
+                    .and_then(|g| required_ids(g).ok())
+                    .is_none_or(|ids| !ids.contains(&"ai_disclosure"))
+            {
+                bail!("공고·서식의 고지 요구 없이 AI 고지 blocker를 만들 수 없다")
+            }
+            seen.push(index);
+            details.push(json!({"index": index, "code": code, "owner": owner}));
+        }
+    }
     Ok(Fields {
         submission_ready: flag("submission_ready")?,
         needs_user_input: flag("needs_user_input")?,
         blockers,
         followup_required: flag("followup_required")?,
+        blocker_details: details,
     })
 }
 
@@ -254,6 +474,7 @@ fn base_record(entry: &Entry, f: &Fields, artifacts: Vec<Value>) -> Map<String, 
     record.insert("submission_ready".into(), Value::Bool(f.submission_ready));
     record.insert("needs_user_input".into(), Value::Bool(f.needs_user_input));
     record.insert("blockers".into(), json!(f.blockers));
+    record.insert("blocker_details".into(), json!(f.blocker_details));
     record.insert("artifacts".into(), Value::Array(artifacts));
     record.insert("followup_required".into(), Value::Bool(f.followup_required));
     record.insert("rules_binding".into(), crate::rules::binding(entry));
@@ -275,6 +496,17 @@ pub fn record(entry: &mut Entry, raw: &Value) -> Result<Value> {
     let f = fields(entry, raw)?;
     let artifacts = normalize_artifacts(entry, raw.get("artifacts").unwrap_or(&Value::Null))?;
     let mut record = Value::Object(base_record(entry, &f, artifacts));
+    if let Some(value) = raw.get("evidence") {
+        let Some(items) = value.as_object() else { bail!("evidence는 코드별 파일 증거 객체여야 한다") };
+        let mut normalized = Map::new();
+        for (id, artifacts) in items {
+            if !stable_code(id) {
+                bail!("evidence 코드가 잘못됐다")
+            }
+            normalized.insert(id.clone(), json!(normalize_artifacts(entry, artifacts)?));
+        }
+        record["evidence"] = Value::Object(normalized);
+    }
     if let Some(value) = raw.get("destination") {
         let destination = value
             .as_str()
@@ -404,6 +636,44 @@ pub fn evaluate(entry: &Entry, video_exempt: bool, allow_override: bool) -> Eval
     let revision = registry::revision(entry);
     let mut reasons: Vec<&'static str> = Vec::new();
     reasons.extend(crate::rules::approval_problems(entry));
+    if let Some(gate) = &entry.gate {
+        match required_ids(gate) {
+            Err(_) => reasons.push("required_evidence_ambiguous"),
+            Ok(ids) => {
+                let current = latest(entry);
+                let proof = current
+                    .and_then(|r| {
+                        r.get("personalization_root_seq").and_then(Value::as_u64).and_then(|seq| find_seq(entry, seq))
+                    })
+                    .or(current);
+                let mut missing = false;
+                let mut changed = false;
+                let mut execution = false;
+                for id in ids {
+                    match proof.and_then(|r| r.get("evidence")).and_then(|v| v.get(id)) {
+                        None => missing = true,
+                        Some(files) if check_artifacts(entry, files).is_err() => changed = true,
+                        Some(files) => {
+                            if (id == "editor_execution" && !writing_evidence_valid(entry, files, "edit"))
+                                || (id == "draft_execution" && !writing_evidence_valid(entry, files, "draft"))
+                            {
+                                execution = true;
+                            }
+                        }
+                    }
+                }
+                if missing {
+                    reasons.push("required_evidence_missing");
+                }
+                if changed {
+                    reasons.push("required_evidence_changed");
+                }
+                if execution {
+                    reasons.push("required_execution_unverified");
+                }
+            }
+        }
+    }
     if entry.state != "awaiting_approval" {
         reasons.push("state_not_awaiting_approval");
     }
@@ -484,7 +754,53 @@ pub fn status(entry: &Entry, video_exempt: bool) -> Result<Value> {
         "reasons": eval.reasons,
         "readiness": latest(entry),
         "latest_final": registry::latest_score(entry, Some("final")),
+        "blocking_groups": blocking_groups(entry, &json!(eval.reasons)),
     }))
+}
+
+/// Stable, prose-free ownership hints. A quality `ready` never clears execution/receipt checks.
+pub fn blocking_groups(entry: &Entry, reasons: &Value) -> Value {
+    let mut groups = json!({"user_decision": [], "agent_action": [], "provider_block": []});
+    let details = latest(entry).and_then(|raw| fields(entry, raw).ok());
+    if let Some(f) = &details {
+        for detail in &f.blocker_details {
+            let owner = detail["owner"].as_str().unwrap();
+            let code = detail["code"].clone();
+            let list = groups[owner].as_array_mut().unwrap();
+            if !list.contains(&code) {
+                list.push(code);
+            }
+        }
+    }
+    for reason in reasons.as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if !stable_code(reason) {
+            continue;
+        }
+        if matches!(reason, "blockers_present" | "readiness_not_ready")
+            && details.as_ref().is_some_and(|f| !f.blockers.is_empty() && f.blocker_details.len() == f.blockers.len())
+        {
+            continue;
+        }
+        let owner = if matches!(
+            reason,
+            "needs_user_input"
+                | "original_needs_user_input"
+                | "delegation_not_granted"
+                | "persona_findings"
+                | "submission_unknown"
+                | "submission_dispatching"
+        ) {
+            "user_decision"
+        } else {
+            "agent_action"
+        };
+        let list = groups[owner].as_array_mut().unwrap();
+        let code = json!(reason);
+        if !list.contains(&code) {
+            list.push(code);
+        }
+    }
+    groups
 }
 
 /// Approved personalization (`ach readiness <id> --file F --personalized`): after a valid

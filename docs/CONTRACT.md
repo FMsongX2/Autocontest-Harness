@@ -1,5 +1,9 @@
 # 하네스 계약
 
+글 작성 역할: 초안 본문은 gate.writing_models.draft의 지정 모델이 작성하고, 문장 다듬기·윤문은 gate.writing_models.edit의 지정 모델이 실제 수행한다. 이 역할 선택은 omp의 provider/model 선택으로 지키며 다른 모델로 몰래 fallback하지 않는다. 모델 목록에 나타나는 것은 연결·요금·할당량·작업 성공 증거가 아니다. 차단되면 원인을 기록하고 기준본을 유지한다. 이미 제출한 항목에 소급 실행하지 않는다.
+
+에이전트 실행 진입점은 `omp` 하나다. 공모전·메인 세션, `launch`·`restart`·`resume`·`recover`·`autorun`·controller, 편집·윤문·연구 보조 호출에 동일하게 적용한다. 모델·프리셋·공급자 선택과 허용된 fallback은 omp 내부에서 처리한다. 다른 에이전트 CLI를 직접 실행하거나 실패 시 우회하지 않는다. 과거 비-omp 세션 기록은 읽기·보존하되 자동 변환·재개하지 않으며, 비-omp runner는 어떤 세션을 닫거나 새로 열기 전에 거절한다. 이 제한은 git·Python·렌더러·Orca 관리 CLI 등 일반 도구의 사용 금지가 아니다. 현재 설치된 과거 automation·runner 설정을 이 정책만으로 자동 변경하지 않는다.
+
 이 문서는 하네스의 CLI, 레지스트리, 파일 위치, 러너·작업 환경, 에이전트가 서로 맞물리는 약속이다. 코드와 에이전트 지시문은 이 문서를 기준으로 맞춘다. 바꿀 때는 이 문서를 먼저 고친다. 코어는 Rust 바이너리 `ach`(crate `autocontest-harness`, 저장소 `src/`)이고, 설정 기본값의 정본은 `src/config.rs`의 `defaults()`다.
 
 ## 1. 전체 흐름
@@ -51,7 +55,7 @@
 | 실행 지시문 | 저장소 `harness/prompts/launch.md`, `level_1.md` ~ `level_5.md`, 정기 실행 `automation.md`, 메인 인터페이스 역할 `main.md` |
 | 운영자 페르소나(선택, git 제외) | 설정 `persona.file`(기본 저장소 `data/persona.md`, 예시 `data/persona.example.md`). 메인 세션 전용, 12절 |
 | 확장 패키지 | 저장소 `package.json`, `extensions/contest-harness.ts`, 프롬프트 템플릿 `commands/contest-gate.md`, `commands/contest-init.md` (11절) |
-| 관리 컨트롤러 | 저장소 `controllers/`(Python 패키지, `python3 -m controllers <approve\|queue\|briefs\|preset>` 또는 `ach controller ...`, 21절). 실행 코드는 이곳에만 있고 `data/` 아래에는 상태·기록만 둔다 |
+| 관리 컨트롤러 | 저장소 `controllers/`(Python 패키지, `python3 -m controllers <approve\|queue\|briefs\|preset\|status>` 또는 `ach controller ...`, 21절). 실행 코드는 이곳에만 있고 `data/` 아래에는 상태·기록만 둔다 |
 | 컨트롤러 상태(git 제외) | 잠금 `data/controller-approve.lock`, `data/controller-queue.lock`. 위임 승인 컨트롤러 `data/auto-approve/events.jsonl`·`alerts.json`, 대기열 컨트롤러 `data/queue-master/queue.json`·`preset.json`·`brief-overrides.json`·`status.json`·`events.jsonl`·`alerts.json`(모두 0600, 원자적 쓰기, 21절) |
 | 문서 템플릿 | 저장소 `harness/templates/` (`SPEC.md`, `PLAN.md`, `TASKS.md`, `JUDGE.md`, `RUBRIC.md`(점수표, 15절), `SUBMISSION.md`, `LEDGER.md`) |
 | 에이전트·스킬 원본 | 저장소 `agents/*.md`, `skills/contest-harness/` (러너별 설치 위치는 10절) |
@@ -210,11 +214,11 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `github_org` | `""` | `route`가 `gh`로 공모전마다 private 저장소를 만드는 GitHub 조직 또는 사용자. 빈 값이면 `gh`에 로그인한 사용자 계정에 만든다 |
 | `contests_root` | `"~/contests"` | 공모전 폴더를 두는 곳. `dedupe-check`가 `<contests_root>/*/README.md`와 `.shared/existing_contests.md`를 읽는다 |
 | `orca_repo_path` | `null`(= `contests_root`) | `orca` 작업 환경이 공모전 worktree를 만드는 git 저장소. Orca에 추가돼 있어야 한다 |
-| `runner` | `"omp"` | 공모전 세션·정기 실행·메인 세션의 기본 러너 어댑터 이름. 코어에 들어 있는 어댑터는 `omp`와 `claude`다(10절) |
+| `runner` | `"omp"` | 공모전 세션·정기 실행·메인 세션의 기본 러너 어댑터 이름. omp만 허용한다(10절) |
 | `workspace` | `"orca"` | 공모전 세션의 작업 환경. `orca`, `tmux`, `headless`, `terminal` 중 하나(`terminal`은 `launch`가 거절한다) |
 | `preset_by_level` | `{"1": null, "2": null, "3": null, "4": null, "5": null}` | omp 전용. 레벨별 `~/.omp/agent/config.yml` `modelPresets` 이름(예: `{"2": "ResearchPreset"}`). 실행마다 `.harness/omp-preset.yml` 덮개를 만들어 `--config`로 넘기므로 전역 omp 설정은 바뀌지 않는다. `null`이면 프리셋 없이 띄운다. `launch --preset`을 주면 그 값을 쓴다 |
 | `model_by_level` | `{}` | 레벨별 모델 id. 러너 어댑터가 자기 모델 지정 인자로 넘긴다. omp는 프리셋이 없을 때 `--model`로 쓴다 |
-| `runner_args` | `{"omp": [], "claude": ["--permission-mode", "auto"]}` | 러너 이름별로 러너 명령에 그대로 덧붙이는 인자(`runner_args.<러너>`) |
+| `runner_args` | `{"omp": []}` | 러너 이름별로 러너 명령에 그대로 덧붙이는 인자(`runner_args.<러너>`) |
 | `max_running` | `6` | 진행 중 세션의 전체 상한. 0이면 새 실행을 멈춘다 |
 | `max_running_by_level` | `{"1": 3, "2": 2, "3": 2, "4": 1, "5": 1}` | 레벨별 진행 중 상한. 0이면 그 레벨은 실행하지 않는다 |
 | `ram_reserve_gb` | `8` | 사용자가 쓰는 앱 몫으로 남겨 둘 메모리(GB) |
@@ -301,7 +305,7 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 | `ach recover <id> --expected-observation <토큰> [--dry-run]` | 모든 복구 조건이 맞을 때만 같은 대화 기록으로 세션을 다시 연다(17절) |
 | `ach rules capture <id> --file F` / `ach rules review <id> --file F` / `ach rules acknowledge <id> --stage gate\|plan\|final --file F` / `ach rules status <id>` | 공식 규칙 원문 보관, 구조화 검토, 단계 재검토 확인, 상태(18절) |
 | `ach evaluation prepare <id> --file F` / `ach evaluation record <id> --file F` / `ach evaluation report <id>` / `ach evaluation outcome <id> --file F` / `ach evaluation calibration` | 독립 평가 패킷, 평가 기록, 같은 패킷 평가의 분산 보고, 공식 결과 기록, 관측 표본 집계(19절) |
-| `ach controller <approve\|queue\|briefs\|preset> [인자...]` | 저장소 루트에서 `python3 -m controllers ...`를 셸 없이 띄운다(21절) |
+| `ach controller <approve\|queue\|briefs\|preset\|status> [인자...]` | 저장소 루트에서 `python3 -m controllers ...`를 셸 없이 띄운다(21절) |
 | `ach schedule install [--scheduler orca\|launchd\|cron]` | 설정 `schedule.cron` 주기로 정기 실행을 등록하거나, 이미 있으면 갱신한다. 기본 스케줄러는 설정 `schedule.scheduler`. 다른 스케줄러에도 정기 실행이 있으면 결과에 `warning`을 낸다(6절 정기 실행) |
 | `ach schedule remove [--scheduler orca\|launchd\|cron]` | `orca`는 하네스 automation을 지운다(그 worktree는 남기고 id를 알려 준다). `launchd`는 작업을 내리고 plist를 지운다. `cron`은 이 체크아웃의 crontab 블록만 지운다 |
 | `ach schedule status` | 설정 주기와 세 스케줄러의 실제 상태. 텍스트는 설정 줄 다음에 orca·launchd·cron마다 설치 여부, 설정과 일치 여부, 다음 실행을 짧게 낸다(JSON 필드는 아래 정기 실행 절) |
@@ -383,6 +387,8 @@ running    → followup_pending(기존 제출 기록이 있을 때만)
 - HTTP: 시간 초과, 입출력·연결·DNS 오류, 429와 5xx는 2초, 6초 뒤 다시 시도한다(모두 세 번). 숫자 `Retry-After`는 30초까지 따르고, 더 길면 다시 시도하지 않는다. 다른 4xx는 바로 실패한다. 오류 메시지는 URL로 시작한다. 요청 시간 제한 30초와 사이트별 1초 간격은 그대로다.
 - 출처 하나가 패닉하면 `<이름>: 수집 중 패닉: <메시지>`로 알리고 다른 출처는 계속한다.
 
+설치 진단 `doctor`의 버전 검사는 HEAD뿐 아니라 미커밋 실행 코드·지시문·추적되지 않는 실행 파일도 확인한다. 변경이 있으면 빌드 포함 여부를 알 수 없으므로 경고한다. 문서만 바뀌었거나 Git에서 제외한 개인 상태만 있으면 이 경고를 내지 않는다. 진단은 레지스트리 잠금이나 쓰기 시험 파일을 만들지 않는다. `contests_root`의 존재만 확인하며 쓰기 권한·ACL·남은 용량을 보증하지 않는다.
+
 ## 7. 게이트 결과(`gate.json`)
 
 ContestGate가 쓰고 `ach gate`가 읽는다.
@@ -457,9 +463,9 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 
 러너(에이전트 하네스)는 세션을 띄우는 명령과 설치 방식을 정하고, 러너 어댑터(`src/runners/<이름>.rs`) 하나가 러너 하나를 맡는다. 작업 환경(`src/workspaces/<이름>.rs`)은 그 명령을 어디서 돌릴지 정한다. 대화형 작업 환경은 러너의 대화형 명령을, 대화형이 아닌 작업 환경(`headless`)과 `ach autorun`은 러너의 한 번 실행 명령을 쓴다. 설정 `runner`와 `workspace`로 고른다.
 
-코어에 들어 있는 어댑터는 `omp`와 `claude`(Claude Code)다. pi, codex, dsh 어댑터는 코어에서 뺐다. 다른 에이전트 하네스의 어댑터는 풀 리퀘스트로 받는다(방법은 `CONTRIBUTING.md`). 뺀 어댑터의 코드는 커밋 `bf05366`의 `src/runners/`에 있어 풀 리퀘스트의 출발점으로 쓸 수 있다. 등록부에 없는 러너 이름을 주면 CLI는 쓸 수 있는 이름과 `CONTRIBUTING.md`를 가리키는 오류를 낸다.
+코어에 등록된 에이전트 러너는 omp 하나다. 비-omp runner 이름은 실행 전에 거절하며 모델·공급자는 omp 내부에서 선택한다. 일반 도구와 작업 환경 백엔드는 그대로 사용한다.
 
-어댑터 인터페이스는 `src/runners/mod.rs`의 트레이트 `Runner`다. 어댑터는 상태 없는 구조체 하나로 만들고 등록부 `runners::ALL`에 한 줄로 더한다.
+인터페이스는 `src/runners/mod.rs`의 `Runner` 트레이트다. `runners::ALL`에는 omp만 등록하며 실행·복원·설치·정기 실행은 같은 등록부로 검사한다.
 
 | 메서드 | 기본 구현 | 뜻 |
 |---|---|---|
@@ -473,7 +479,7 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 | `interactive(spec)` | 없음 | 대화형 세션 명령. 지시문 파일을 먼저 읽고 시작한다 |
 | `oneshot(spec)` | 없음 | 터미널 없이 지시문을 한 번 수행하고 끝나는 명령 |
 | `session_records(cwd)` | `None`(목록 불가) | 작업 디렉터리가 `cwd`인 이 러너의 저장된 세션 id 목록(최신 순). `restore`가 받는 id다. `None`이면 `restart`·`resume`에 `--restore <UUID>`를 직접 줘야 한다 |
-| `restore(spec, id, message, interactive)` | 거절 | 저장된 세션 `id`(UUID만)를 `spec.cwd`에서 `spec`의 프리셋·모델·시스템 추가·`runner_args`로 다시 열고 `message`를 다음 턴으로 보내는 명령. `interactive`가 `false`면 터미널 없는 작업 환경용. 지원하지 않으면 명시적으로 거절하고, 하네스는 새 세션으로 몰래 바꾸지 않는다. omp는 `--restore <id>`, claude는 `--resume <id>` |
+| `restore(spec, id, message, interactive)` | 거절 | 저장된 세션 `id`(UUID만)를 `spec.cwd`에서 `spec`의 프리셋·모델·시스템 추가·`runner_args`로 다시 열고 `message`를 다음 턴으로 보내는 명령. `interactive`가 `false`면 터미널 없는 작업 환경용. 지원하지 않으면 명시적으로 거절하고, 하네스는 새 세션으로 몰래 바꾸지 않는다. omp는 `--restore <id>`를 사용한다. 새 사용자 메시지는 보내지 못하며 실행 정책은 시스템 추가로 전달한다 |
 | `install(root)` | 없음 | 에이전트(`agents/*.md`, 러너 형식이 다르면 변환), 스킬(`skills/contest-harness`), 지원하면 확장 패키지를 설치한다. 여러 번 돌려도 결과가 같아야 한다 |
 | `installed(root)` | `None`(알 수 없음) | 이 체크아웃용으로 설치돼 있는지(`Some(true)`/`Some(false)`). `ach doctor`가 본다. omp는 `omp plugin list --json`에 켜진 `contest-harness`가 있고 그것이 이 체크아웃을 가리키는지 본다 |
 | `apply_agent_models(models)` | 값이 하나라도 `Some`이면 거절(에이전트별 모델 미지원), 모두 `None`이면 할 일 없음 | `ach install`이 설정 러너에 부른다. `models`는 `agent_models`(에이전트 이름 → `Some(모델 지정)` 또는 지우라는 `None`)다. 하네스가 읽는 곳에 적용하고 동작마다 사람이 읽을 줄 하나를 돌려준다. `models`에 없는 에이전트와 하네스 밖의 설정은 건드리지 않는다. 여러 번 돌려도 결과가 같아야 한다 |
@@ -499,7 +505,7 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 - 대화형·한 번 실행 명령이 `binary()`로 시작한다.
 - 지시문이 에이전트에 닿는다(명령에 지시문 경로나 본문이 있다).
 - `runner_args`가 바뀌지 않고 순서대로 들어간다.
-- 시스템 프롬프트 덧붙이기는 `system_append`가 있을 때만 명령에 나타난다.
+- 메인 역할·페르소나는 `system_append`가 있을 때만 전달한다. 그 밖의 세션에는 중립적인 omp 실행 경계만 시스템 추가로 전달한다.
 - 한 번 실행 명령은 대화형 명령과 다르다.
 - `presets()`가 `false`면 `preset_file()`이 거절한다.
 
@@ -517,7 +523,7 @@ ContestGate가 쓰고 `ach gate`가 읽는다.
 
 <p>표 9. omp 어댑터</p>
 
-`claude` 어댑터(Claude Code, 정기 실행을 headless로 돌려 봤고 대화형 공모전 세션은 돌려 보지 않음): 대화형 `claude [--model M] [--append-system-prompt <본문>] <runner_args> -- "@<지시문 경로> <첫 메시지>"`, 한 번 실행은 `claude` 바로 뒤에 `-p`. Claude Code는 `@경로` 언급으로 파일을 대화에 읽어 들인다(한 번 실행과 대화형 모두 확인). 경로에 공백이 있으면 언급으로 넘길 수 없어 지시문 본문을 그대로 넘긴다. `--`는 목록을 받는 옵션이 지시문을 삼키지 않게 한다. 서브에이전트 있음(`Agent` 도구), 프리셋 없음, Orca 에이전트 `claude`, `runner_args.claude` 기본값 `--permission-mode auto`. `install`은 `agents/*.md`를 `~/.claude/agents/contest-harness/<이름>.md` 서브에이전트 파일(`tools`는 Claude Code 이름으로 옮기고 없는 도구는 뺀다, `model: inherit`, `skills`, 출력 스키마는 본문 끝 절)로 변환하고 `agents/`에서 사라진 파일은 지우며, 스킬을 `~/.claude/skills/contest-harness`에 링크한다. 에이전트별 모델은 Claude Code에 이름별 설정 키가 없어서 그 파일의 `model` 필드에 쓴다(별칭 `opus`·`sonnet`·`haiku`·`fable`, 전체 모델 id, `None`은 `inherit`). 다시 설치해도 `inherit`가 아닌 선택은 남고, `agent_models()`와 `installed()`는 그 파일을 읽는다. 확장(`/contest` 명령)은 없다.
+과거 다른 CLI의 세션 기록은 변경하지 않는다. 해당 runner로의 재개는 명시적으로 거절하고 자동 변환하거나 새 세션으로 대체하지 않는다.
 
 | 작업 환경 | 대화형 | `route`가 만드는 것(`workspace_id`) | `launch`가 띄우는 방식(`handle`) | `peek` |
 |---|---|---|---|---|
@@ -934,12 +940,19 @@ CLI는 lifecycle 직렬화와 레지스트리 CAS 아래에서 다시 관측해 
 
 ## 21. 관리 컨트롤러
 
+headless 프로세스 제어는 기록된 시작 시각과 현재 관측이 일치할 때만 종료 신호를 보낸다. 관측 실패·권한 오류·시작 시각 없는 살아 있는 handle은 종료나 정상 상태로 간주하지 않는다. 관측기를 사용할 수 없으면 새 headless 실행은 시작 전에 거절하며 doctor가 `process_identity` 실패를 알린다. 자기 세션의 정리도 identity가 불명확하면 폴더·기록을 옮기기 전에 멈춘다.
+
+선택적 아카이브 후속 작업은 `docs/archive-sync.md`를 따른다. `controllers.archive`는 명시된 대상만 준비·게시·원격 검증하며, 아카이브 실패를 배정·실행 실패로 되돌리지 않는다. 대기 이벤트는 설정된 환경에서 배정/체크포인트 성공 뒤에만 남긴다. 이미 제출한 항목은 보호한다.
+
+품질 평가와 제출 자격의 별도 증거 계약은 `docs/approval-evidence.md`를 따른다. 게이트의 `required_evidence`, `writing_models`, 근거 있는 `ai_disclosure`와 readiness의 `evidence`, `blocker_details`를 검증한다. 미완료 필수 증거는 최신 final ready나 score override로 사라지지 않으며 상태 응답은 사용자 결정·에이전트 보완·provider 차단을 코드로 구분한다.
+
 상시 실행 자동화는 저장소의 관리 코드 `controllers/`(Python 패키지)에 있다. `data/` 아래에는 상태와 기록만 두고 실행 파일을 두지 않는다. 컨트롤러는 `ach` CLI(승인 상태·승인·수명 주기·재조정)만 부르고 레지스트리를 직접 쓰지 않는다.
 
 | 명령 | 하는 일 |
 |---|---|
 | `ach controller approve [--once] [--dry-run] [--interval 초(기본 120)]` | 위임 승인 컨트롤러. 주기마다 `ach reconcile --apply`(관측·저장만, 복구·실행 없음), `approval-status` → 자격이 있으면 `approve --delegated --expected-request`, 끝난 공모전 `session-close`, `clean`. 준비 줄 `AUTOAPPROVE_READY` |
 | `ach controller queue [--once] [--dry-run] [--interval 초(기본 60)]` | 대기열 컨트롤러. 주기마다 `data/queue-master/queue.json`·`preset.json`과 `new_work_frozen`을 다시 읽고, 동결이 아니면 `queue.json`에 있는 `routed` 항목만 용량 안에서 `launch`한다. 복구는 하지 않는다. 준비 줄 `QUEUE_READY` |
+| `ach controller status [--max-age-seconds 초(기본 300)]` | 읽기 전용 진단. 설정 파일·레지스트리·대기열과 마지막 대기열 관측의 시각·신선도를 구분해 JSON으로 출력한다. 세션 생존이나 사용자 중단 의도는 추정하지 않는다 |
 | `ach controller briefs create <id>...` / `ach controller briefs refresh [--dry-run] [--adopt-legacy] (--id <id>... \| --file <지시서>...)` | 세션 지시서 `.private/controller-brief.md`를 만들거나 관리 영역만 갱신한다(백업 보존). 검토가 필요하면 종료 코드 3 |
 | `ach controller preset <프리셋> (<id>... \| --all \| --video) [--resume] [--dry-run]` / `ach controller preset --pick` | 세션 모델 프리셋 전환 / `ach budget`으로 고른 프리셋 출력 |
 
@@ -947,10 +960,14 @@ CLI는 lifecycle 직렬화와 레지스트리 CAS 아래에서 다시 관측해 
 
 - `ach controller ...`는 저장소 루트에서 `python3 -m controllers ...`를 셸 없이 인자 목록 그대로 띄우고, `ACH_BIN`에 지금 실행 중인 `ach` 경로를 넘겨 다른(예전) 바이너리를 부르지 않게 한다. `python3 -m controllers`를 직접 실행하면 루트는 `ACH_HOME` 또는 패키지 위 폴더, 바이너리는 `ACH_BIN` 또는 `<루트>/bin/ach`다.
 - 모든 하위 명령은 무엇이든 쓰기 전에 `ach contract --json`의 `protocol`이 2인지 확인하고, 아니면 종료 코드 2로 멈춘다.
+- 실행·수정 controller는 `capabilities`의 `omp_only`와 `workflow_evidence`도 요구한다. 구버전 바이너리가 protocol 2만 제공하면 `capability_missing: omp_only`로 멈추며 잠금·상태·세션을 만들지 않는다. 바이너리와 controller를 함께 검증해 배포해야 하고, 과거 바이너리로 우회하지 않는다. 오프라인 `status`는 이 검사와 무관하게 파일만 읽는다.
+- `status`는 바이너리가 없거나 계약이 맞지 않는 환경에서도 `python3 -B -m controllers status`로 실행할 수 있는 오프라인 진단이다. 계약 확인·잠금 생성·세션 조회·자동화를 실행하지 않고 파일을 읽기만 한다. 각 파일은 원자적으로 저장된 개별 스냅숏이며 파일 간 트랜잭션 일관성을 주장하지 않는다. 출력은 설정 숫자·불리언, 상태별 건수, 안정된 이유 코드만 포함하며 제목·메모·개인정보는 내보내지 않는다. 오류·미관측·오래된 관측은 정상으로 표시하지 않는다.
+- 대기열 `status.json`의 `observed_at`은 매 주기 입력·용량 조회가 끝난 시각이다. 상태가 같아도 시각은 갱신하지만 `checkpoint` 이벤트는 상태가 바뀔 때만 쓴다. 실행 완료·접수 완료·프로세스 생존의 증거가 아니다. 시각이 없는 기존 파일은 `unobserved`이고 파일 mtime을 관측 시각으로 대신 쓰지 않는다. `status`의 `queue_state_counts`는 현재 레지스트리의 workflow 상태이며 `snapshot`과 별개다. 실행 슬롯 보정이나 중단 의도 해석을 자동 적용하지 않는다.
 - `approve`·`queue`는 수명 동안 비차단 advisory 잠금(`data/controller-approve.lock`, `data/controller-queue.lock`)을 잡는다. 이미 돌고 있으면 종료 코드 75(`already running`)로 거절한다. 프로세스가 죽으면 커널이 잠금을 푼다. `--dry-run`은 잠금을 잡지 않고 파일을 쓰지 않는다(표준 출력만). `--once`는 잠금을 잡고 한 주기만 돈다.
 - 오류는 공모전마다 따로 기록하고 다음 공모전으로 넘어간다. 계약 불일치는 쓰기 전에 전체를 멈춘다.
 - 상태 파일(원자적 쓰기, 0600): `data/auto-approve/alerts.json`, `data/queue-master/alerts.json`, `data/queue-master/status.json`. 기록: `data/auto-approve/events.jsonl`, `data/queue-master/events.jsonl`. 입력: `data/queue-master/queue.json`(`{window, preset, preset_non_video?, contests: [], excluded: []}`), `preset.json`(`{video, non_video}`, `non_video`는 `"auto"` 가능), `brief-overrides.json`(`{version?, common?, procedure?, special?: {<id>: 마크다운}, launch_handoff?}`, 비공개 운영자 값. 없으면 공개 기본값).
 - 운영자 전용 사실(특정 공모전의 특수 지시 등)은 공개 코드가 아니라 `brief-overrides.json`에 둔다.
+- `queue.json`의 `excluded`는 문자열 id 배열이며 생략하면 빈 배열이다. 같은 id가 `contests`에도 있으면 제외가 우선하고 실행하지 않는다. 잘못된 형식은 `queue_config_invalid`로 기록하고 그 주기의 실행을 전부 거절한다. 제외는 workflow 상태를 바꾸거나 실행 중인 세션을 중단하는 명령이 아니다. 입력에서 제외를 해제한 뒤 다음 주기부터 다시 후보가 된다.
 
 알림: 지문은 `{code, status(정렬한 이유 코드), deadline_band}`의 SHA-256이다. 새로 생기거나 바뀌면 `alert`(`change: new|changed`), 사라지면 `alert_resolved`를 한 번 기록하고, 같은 지문은 재시작 뒤에도 다시 쓰지 않는다. `deadline_band`: `none`, `invalid`(읽을 수 없거나 시간대 없는 마감), `expired`, `lt24h`, `lt72h`, `lt7d`, `gte7d`. 코드: `approval_blocked`, `runtime_attention`(상태에 `runtime:<상태>`, `checkpoint_invalid`, `needs_user_input`, `recoverable` 등), `clean_refused`, `session_close_refused`, `contest_error`, `new_work_frozen`, `brief_pending`, `capacity_wait`, `level_capacity_wait`, `queue_unknown_contest`, `queue_config_invalid`, `reconcile_failed`(공모전 id `*`), `deadline_expired`, `launch_unverified`, `handoff_unverified`. 그 밖의 기록 이름: 위임 승인 컨트롤러 `approved`, `would_approve`, `cleaned`, `would_clean`, `session_closed`, `would_close_session`, `cycle_error`; 대기열 컨트롤러 `checkpoint`(바뀔 때만), `batch_settled`, `batch_blocked`, `launched`, `would_launch`, `handoff`, `handoff_unverified`, `cycle_error`. 기록에는 코드와 상태만 남기고 사적 메모·접수 문구를 옮기지 않는다.
 

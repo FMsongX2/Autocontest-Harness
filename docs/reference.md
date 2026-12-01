@@ -44,7 +44,7 @@ Use `--no-repo` or `--no-workspace` on `route` to skip the GitHub repository or 
 `ach doctor [--json]` checks that this checkout, its configuration, the tools it calls, and the scheduled run are ready. It only reads, and it runs even where other commands refuse because no checkout was found. Every problem comes with a fix. `ach init` runs it at the end, and the main session runs it at the start.
 
 - **checkout**: the checkout root and its `harness/prompts/launch.md`.
-- **version**: the commit the binary was built from against the checkout's `HEAD`. Commits that change documentation only do not count.
+- **version**: the commit the binary was built from against the checkout's `HEAD`. Documentation-only changes do not count. Uncommitted runtime code, prompts, and untracked helpers warn even when HEAD matches, because inclusion in the installed binary is unknown.
 - **os**: macOS or Linux; any other system fails.
 - **config**: `data/config.json` parses and passes validation. A missing file is a warning, and the defaults are used.
 - **registry and ledger**: `data/registry.json` and `data/submissions.json` load.
@@ -54,7 +54,7 @@ Use `--no-repo` or `--no-workspace` on `route` to skip the GitHub repository or 
 - **runner**: its binary is on `PATH` (failure), and it is installed for this checkout (for omp, `omp plugin list --json`; warning).
 - **workspace**: its binary is on `PATH` (failure). For `orca`, `orca_repo_path` must be an Orca project in `orca repo list` (failure; the fix is `orca repo add --path <path>`).
 - **agent_models**: every name in `agent_models` is an agent in `agents/` (failure otherwise; the fix is `ach config unset agent_models.<name>`). When the runner reports the models it applies, a difference from the config is a warning whose fix is `ach install`. An empty map is ok: every agent uses its default role model.
-- **contests_root**: exists and is writable.
+- **contests_root**: the directory exists. No probe is written; this does not verify write permissions, ACLs, or free space.
 - **profile**: exists, has mode 0600, and has no example placeholders left (warning).
 - **memory**: available memory can be read (warning).
 - **schedule**: the scheduled run is installed and in sync on the configured scheduler, and not also installed on another one (warning).
@@ -129,11 +129,11 @@ The file is validated when it is loaded, and every config error starts with its 
 | `github_org` | `""` | GitHub organization or user where `ach route` creates a private repository per contest via `gh`. Empty means the account `gh` is logged in as |
 | `contests_root` | `"~/contests"` | Directory that holds one folder per contest. `dedupe-check` also reads `<contests_root>/*/README.md` and `<contests_root>/.shared/existing_contests.md` |
 | `orca_repo_path` | `null` (= `contests_root`) | Git repository registered in Orca. Contest workspaces are created as its worktrees |
-| `runner` | `"omp"` | Runner adapter (agent harness) for contest sessions, scheduled runs, and the main session. The core has `omp` and `claude` (Claude Code); see [Adding a runner adapter](../README.md#adding-a-runner-adapter) |
+| `runner` | `"omp"` | Only omp is supported. Select models, presets and providers inside omp |
 | `workspace` | `"orca"` | Where contest sessions run: `orca`, `tmux`, or `headless` |
 | `preset_by_level` | `{"1": null, "2": null, "3": null, "4": null, "5": null}` | Model preset per level, for adapters with presets. For omp, for example `{"3": "ResearchPreset"}` is taken from `modelPresets` in `~/.omp/agent/config.yml` and passed as a per-launch `--config` overlay, so your global omp config is not modified. `null` uses omp's default roles. A named preset must exist in your omp config, otherwise `launch` fails |
 | `model_by_level` | `{}` | Model id per level, used when no preset applies |
-| `runner_args` | `{"omp": [], "claude": ["--permission-mode", "auto"]}` | Extra arguments added to every command of that adapter, keyed by runner name |
+| `runner_args` | `{"omp": []}` | Extra arguments added to every command of that adapter, keyed by runner name |
 | `max_running` | `6` | Maximum number of contests in progress at once, across all levels. `0` pauses all launches |
 | `max_running_by_level` | `{"1": 3, "2": 2, "3": 2, "4": 1, "5": 1}` | Maximum contests in progress per level. `0` means contests at that level stay in `gate_pass` and are never launched |
 | `ram_reserve_gb` | `8` | Memory held back for your own apps. The budget is available memory (macOS: `vm_stat` free + inactive + speculative; Linux: `MemAvailable` in `/proc/meminfo`) minus this value |
@@ -222,7 +222,7 @@ Every command accepts `--json`. CLI messages and `BOARD.md` are in Korean. Exit 
 | `ach recover <id> --expected-observation TOKEN [--dry-run]` | Reopens a missing session with its saved conversation only when every recovery condition holds |
 | `ach rules capture\|review\|acknowledge\|status <id> ...` | Official rule snapshots, structured review, stage re-review, status |
 | `ach evaluation prepare\|record\|report\|outcome <id> ...`, `ach evaluation calibration` | Blinded evaluation packets, independent assessments, dispersion reports, official outcomes, observed-sample summary |
-| `ach controller <approve\|queue\|briefs\|preset> [args...]` | Runs `python3 -m controllers ...` from the checkout without a shell |
+| `ach controller <approve\|queue\|briefs\|preset\|status> [args...]` | Runs `python3 -m controllers ...` from the checkout without a shell |
 | `ach install [--runner R ...] [--all]` | Installs agents, the skill, and the extension for the configured runner, the given runners, or every compiled-in adapter whose CLI is on `PATH`, and applies `agent_models` to the configured runner. Refuses unknown agent names in `agent_models` |
 | `ach chat [--runner R] [--workspace W]` | Opens the main interface session at the repository root |
 | `ach autorun` | Runs the scheduled automation once with the configured runner's one-shot command (what the launchd and cron jobs start) |
@@ -345,6 +345,7 @@ Long-running automation lives in the `controllers/` package; `data/` holds only 
 
 ```bash
 ach controller approve --once --dry-run     # delegated-approval loop, one dry cycle
+ach controller status                       # offline JSON diagnostic; no files or sessions changed
 ach controller queue                        # queue loop; prints QUEUE_READY
 ach controller briefs refresh --dry-run --id <id>
 ach controller preset --pick
@@ -356,6 +357,8 @@ ach controller preset --pick
 - `preset <Preset> (<id>... | --all | --video) [--resume] [--dry-run]`, or `preset --pick` (`"non_video": "auto"` in `preset.json` needs `auto_providers` and `auto_default`).
 - Every subcommand checks `ach contract --json` for `protocol: 2` before any write (exit 2 otherwise). `approve` and `queue` hold a non-blocking lock (`data/controller-approve.lock`, `data/controller-queue.lock`) for their lifetime; a second instance exits 75. A failed `--once` cycle exits 1. `--dry-run` takes no lock and writes nothing. `ach controller` passes its own path as `ACH_BIN`.
 - Alerts are written to `data/auto-approve/events.jsonl` and `data/queue-master/events.jsonl` only when a fingerprint (code, sorted reason codes, deadline band `none|invalid|expired|lt24h|lt72h|lt7d|gte7d`) is new, changes, or resolves; state persists in `alerts.json` (0600) so restarts do not repeat a warning.
+
+Controller status separates current workflow counts from the last queue observation. A snapshot without `observed_at` is `unobserved`; mtime is not substituted. Use `--max-age-seconds` (default 300) to distinguish fresh and stale observations. Process liveness remains unobserved. Queue `excluded` ids take precedence over `contests`; malformed exclusions refuse all launches in that cycle.
 
 ### Board
 
@@ -456,7 +459,7 @@ Contest-Harness/
 │   ├── evaluation.rs           blinded packets, independent assessments, outcomes
 │   ├── submission.rs           submission transactions (intent, start, unknown, resolve, confirm)
 │   └── sources/                one module per listing site
-├── controllers/                managed controllers (python3 -m controllers approve|queue|briefs|preset)
+├── controllers/                managed controllers (python3 -m controllers approve|queue|briefs|preset|status)
 ├── scripts/                    install.sh, check.sh (required local checks), release.sh
 ├── bin/ach                     the harness core, installed by scripts/install.sh (git-ignored, not on your PATH)
 ├── package.json                omp extension package manifest

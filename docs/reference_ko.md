@@ -44,7 +44,7 @@ bin/ach peek wevity-111674                   # 세션 화면이나 로그의 끝
 `ach doctor [--json]`은 이 클론, 설정, 부르는 도구, 정기 실행이 준비되었는지 확인한다. 읽기만 하고, 클론을 찾지 못해 다른 명령이 거절하는 곳에서도 돈다. 문제마다 고치는 법을 함께 낸다. `ach init`이 끝에 돌리고, 메인 세션도 시작할 때 돌린다.
 
 - **checkout**: 클론 루트와 그 안의 `harness/prompts/launch.md`.
-- **version**: 바이너리를 빌드한 커밋과 클론의 `HEAD`. 문서만 바꾼 커밋은 치지 않는다.
+- **version**: 바이너리를 빌드한 커밋과 클론의 `HEAD`. 문서만 바꾼 변경은 치지 않는다. 미커밋 실행 코드·지시문·추적되지 않는 helper가 있으면 HEAD가 같아도 빌드 포함 여부를 알 수 없어 경고한다.
 - **os**: macOS 또는 Linux. 그 밖의 시스템은 실패다.
 - **config**: `data/config.json`이 읽히고 검증을 통과하는지. 파일이 없으면 경고이고 기본값을 쓴다.
 - **registry·ledger**: `data/registry.json`과 `data/submissions.json`이 읽히는지.
@@ -54,7 +54,7 @@ bin/ach peek wevity-111674                   # 세션 화면이나 로그의 끝
 - **runner**: 실행 파일이 `PATH`에 있는지(실패), 이 클론으로 설치되었는지(omp는 `omp plugin list --json`, 경고).
 - **workspace**: 실행 파일이 `PATH`에 있는지(실패). `orca`면 `orca_repo_path`가 `orca repo list`의 Orca 프로젝트인지(실패, 고치는 법은 `orca repo add --path <경로>`).
 - **agent_models**: `agent_models`의 이름이 모두 `agents/`의 에이전트인지(아니면 실패, 고치는 법은 `ach config unset agent_models.<이름>`). 러너가 지금 적용한 모델을 알려 주면, 설정과 다를 때 경고이고 고치는 법은 `ach install`이다. 비어 있으면 ok이고 에이전트마다 기본 역할 모델을 쓴다.
-- **contests_root**: 있고 쓸 수 있는지.
+- **contests_root**: 디렉터리가 있는지. 시험 파일을 쓰지 않으며 쓰기 권한·ACL·남은 용량은 검증하지 않는다.
 - **profile**: 있고, 권한이 0600이며, 예시 자리표시가 남아 있지 않은지(경고).
 - **memory**: 쓸 수 있는 메모리를 읽을 수 있는지(경고).
 - **schedule**: 설정한 스케줄러에 정기 실행이 설치되어 설정과 맞고, 다른 스케줄러에는 걸려 있지 않은지(경고).
@@ -129,11 +129,11 @@ ach config unset max_running_by_level.5  # 기본값으로 되돌린다
 | `github_org` | `""` | `ach route`가 `gh`로 공모전마다 private 저장소를 만드는 GitHub 조직 또는 사용자. 비워 두면 `gh`에 로그인한 계정에 만든다 |
 | `contests_root` | `"~/contests"` | 공모전마다 폴더 하나를 두는 곳. `dedupe-check`는 `<contests_root>/*/README.md`와 `<contests_root>/.shared/existing_contests.md`도 읽는다 |
 | `orca_repo_path` | `null`(= `contests_root`) | Orca에 등록된 git 저장소. 공모전 작업 공간은 이 저장소의 worktree로 만든다 |
-| `runner` | `"omp"` | 공모전 세션·정기 실행·메인 세션에 쓸 러너 어댑터(에이전트 하네스). 코어에는 `omp`와 `claude`(Claude Code)가 있다. [러너 어댑터 추가](../README_ko.md#러너-어댑터-추가) 참고 |
+| `runner` | `"omp"` | omp만 허용한다. 모델·프리셋·공급자는 omp 내부에서 선택한다 |
 | `workspace` | `"orca"` | 공모전 세션을 돌릴 곳: `orca`, `tmux`, `headless` |
 | `preset_by_level` | `{"1": null, "2": null, "3": null, "4": null, "5": null}` | 프리셋을 지원하는 어댑터의 레벨별 모델 프리셋. omp는 예컨대 `{"3": "ResearchPreset"}`을 `~/.omp/agent/config.yml`의 `modelPresets`에서 가져와 실행마다 따로 만드는 `--config` 덮개로 넘기므로, 전역 omp 설정은 바뀌지 않는다. `null`이면 omp 기본 역할을 쓴다. 이름을 적은 프리셋이 omp 설정에 없으면 `launch`가 실패한다 |
 | `model_by_level` | `{}` | 프리셋이 없을 때 쓰는 레벨별 모델 id |
-| `runner_args` | `{"omp": [], "claude": ["--permission-mode", "auto"]}` | 러너 이름별로, 그 어댑터의 모든 명령에 붙이는 인자 |
+| `runner_args` | `{"omp": []}` | 러너 이름별로, 그 어댑터의 모든 명령에 붙이는 인자 |
 | `max_running` | `6` | 모든 레벨을 합쳐 동시에 진행하는 공모전 수의 상한. `0`이면 실행을 모두 멈춘다 |
 | `max_running_by_level` | `{"1": 3, "2": 2, "3": 2, "4": 1, "5": 1}` | 레벨별 동시 진행 상한. `0`이면 그 레벨의 공모전은 `gate_pass`에 머물고 실행되지 않는다 |
 | `ram_reserve_gb` | `8` | 사용자가 쓰는 앱 몫으로 남겨 두는 메모리. 메모리 예산은 쓸 수 있는 메모리(macOS는 `vm_stat`의 free + inactive + speculative, Linux는 `/proc/meminfo`의 `MemAvailable`)에서 이 값을 뺀 것이다 |
@@ -222,7 +222,7 @@ ach config unset max_running_by_level.5  # 기본값으로 되돌린다
 | `ach recover <id> --expected-observation TOKEN [--dry-run]` | 복구 조건을 모두 만족할 때만 사라진 세션을 저장된 대화로 다시 연다 |
 | `ach rules capture\|review\|acknowledge\|status <id> ...` | 공식 규칙 원문 보관, 구조화 검토, 단계 재검토, 상태 |
 | `ach evaluation prepare\|record\|report\|outcome <id> ...`, `ach evaluation calibration` | 블라인드 평가 패킷, 독립 평가, 분산 보고, 공식 결과, 관측 표본 집계 |
-| `ach controller <approve\|queue\|briefs\|preset> [인자...]` | 체크아웃에서 셸 없이 `python3 -m controllers ...`를 띄운다 |
+| `ach controller <approve\|queue\|briefs\|preset\|status> [인자...]` | 체크아웃에서 셸 없이 `python3 -m controllers ...`를 띄운다 |
 | `ach install [--runner R ...] [--all]` | 설정한 러너, 지정한 러너들, 또는 CLI가 `PATH`에 있는 코어 어댑터 전부에 에이전트·스킬·확장을 설치하고, 설정한 러너에 `agent_models`를 적용한다. `agent_models`에 없는 에이전트 이름이 있으면 거절한다 |
 | `ach chat [--runner R] [--workspace W]` | 저장소 루트에서 메인 인터페이스 세션을 연다 |
 | `ach autorun` | 설정한 러너의 한 번 실행 명령으로 정기 실행을 한 번 돌린다(launchd·cron 작업이 띄우는 명령) |
@@ -345,6 +345,7 @@ ach schedule remove      # 지운다(다른 스케줄러는 --scheduler orca|lau
 
 ```bash
 ach controller approve --once --dry-run     # 위임 승인 루프 한 주기, 쓰기 없음
+ach controller status                       # 오프라인 JSON 진단, 파일·세션 변경 없음
 ach controller queue                        # 대기열 루프, QUEUE_READY 출력
 ach controller briefs refresh --dry-run --id <id>
 ach controller preset --pick
@@ -356,6 +357,8 @@ ach controller preset --pick
 - `preset <프리셋> (<id>... | --all | --video) [--resume] [--dry-run]` 또는 `preset --pick`(`preset.json`의 `auto_providers`·`auto_default`가 있어야 `auto`를 쓴다).
 - 모든 하위 명령은 쓰기 전에 `ach contract --json`의 `protocol: 2`를 확인한다(아니면 종료 코드 2). `approve`·`queue`는 수명 동안 비차단 잠금(`data/controller-approve.lock`, `data/controller-queue.lock`)을 잡고, 두 번째 실행은 75로 끝난다. `--once` 주기 오류는 1이다. `--dry-run`은 잠금도 쓰기도 하지 않는다. `ach controller`는 자기 경로를 `ACH_BIN`으로 넘긴다.
 - 알림은 지문(코드, 정렬한 이유 코드, 마감 구간 `none|invalid|expired|lt24h|lt72h|lt7d|gte7d`)이 새로 생기거나 바뀌거나 풀릴 때만 `data/auto-approve/events.jsonl`, `data/queue-master/events.jsonl`에 쓴다. 상태는 `alerts.json`(0600)에 남아 재시작해도 같은 경고를 되풀이하지 않는다.
+
+Controller status는 현재 workflow 건수와 마지막 대기열 관측을 구분한다. `observed_at`이 없는 스냅숏은 `unobserved`이며 mtime으로 대신하지 않는다. `--max-age-seconds`(기본 300)로 관측의 신선도를 판정한다. 프로세스 생존은 미관측으로 남긴다. 대기열 `excluded` id는 `contests`보다 우선하며 형식이 틀리면 그 주기의 모든 실행을 거절한다.
 
 ### 보드
 
@@ -456,7 +459,7 @@ Contest-Harness/
 │   ├── evaluation.rs           블라인드 패킷, 독립 평가, 결과
 │   ├── submission.rs           제출 트랜잭션(의도, 시작, 불명, 해소, 확인)
 │   └── sources/                모음 사이트마다 모듈 하나
-├── controllers/                관리 컨트롤러(python3 -m controllers approve|queue|briefs|preset)
+├── controllers/                관리 컨트롤러(python3 -m controllers approve|queue|briefs|preset|status)
 ├── scripts/                    install.sh, check.sh(필수 로컬 검사), release.sh
 ├── bin/ach                     하네스 코어. scripts/install.sh가 설치한다 (git 제외, PATH에 넣지 않는다)
 ├── package.json                omp 확장 패키지 매니페스트

@@ -174,7 +174,8 @@ impl Registry {
     }
 }
 
-fn load(path: &Path) -> Result<Registry> {
+/// Read one atomically saved snapshot without creating a lock (read-only diagnostics).
+pub(crate) fn load(path: &Path) -> Result<Registry> {
     let Some(text) = store::read(path)? else { return Ok(Registry::default()) };
     store::check_version(path, &text, VERSION)?;
     serde_json::from_str(&text).map_err(|err| Error(format!("{}: {err}", path.display())))
@@ -591,6 +592,7 @@ fn truthy(value: Option<&Value>) -> bool {
 
 /// Validate a gate record (`gate.json`), copy it onto the entry and move the entry by its decision.
 pub fn apply_gate(entry: &mut Entry, mut gate: Value, by: &str) -> Result<()> {
+    readiness::required_ids(&gate)?;
     let Some(record) = gate.as_object_mut() else { bail!("gate.json은 객체여야 한다") };
     let target = match record.get("decision").and_then(Value::as_str) {
         Some("pass") => "gate_pass",

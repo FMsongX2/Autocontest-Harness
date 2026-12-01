@@ -91,7 +91,7 @@ class Ach:
 
 
 def preflight(ach):
-    """Require `ach contract` protocol 2 before any side effect. Returns the contract."""
+    """Require protocol 2, omp-only execution and workflow-evidence support before any side effect."""
     try:
         contract = ach.json('contract', timeout=30)
     except AchError as error:
@@ -99,6 +99,10 @@ def preflight(ach):
     if not isinstance(contract, dict) or contract.get('protocol') != PROTOCOL:
         found = contract.get('protocol') if isinstance(contract, dict) else None
         raise ContractError(f'protocol_mismatch: expected {PROTOCOL}, found {found!r}')
+    capabilities = contract.get('capabilities')
+    for required in ('omp_only', 'workflow_evidence'):
+        if not isinstance(capabilities, list) or required not in capabilities:
+            raise ContractError('capability_missing: ' + required)
     return contract
 
 
